@@ -217,66 +217,60 @@ print(two_sum([2, 7, 11, 15], 9))</textarea>
     },
 
     loadDiffEditor(finding) {
-        logger.info(`Reviews Panel: Showing diff comparison for [${finding.title}]`);
+        if (!finding) return;
+        logger.info(`Reviews Panel: Showing diff comparison for [${finding.title || finding.message}]`);
         
         document.getElementById("review-editor-placeholder").classList.add("hidden");
-        document.getElementById("monaco-diff-container").classList.remove("hidden");
+        const container = document.getElementById("monaco-diff-container");
+        container.classList.remove("hidden");
         
         // Show buttons
         const previewBtn = document.getElementById("btn-review-preview");
         const applyBtn = document.getElementById("btn-review-apply");
-        previewBtn.classList.remove("hidden");
-        applyBtn.classList.remove("hidden");
-        
-        // Clean previous bindings
-        const newApplyBtn = applyBtn.cloneNode(true);
-        applyBtn.parentNode.replaceChild(newApplyBtn, applyBtn);
-        
-        newApplyBtn.addEventListener("click", () => {
-            eventBus.emit("toastAlert", { title: "Patch Applied", desc: `Modified target code inside ${finding.file}`, type: "success" });
-            newApplyBtn.innerHTML = "Applied";
-            newApplyBtn.disabled = true;
-        });
-
-        // Initialize Monaco Diff Editor
-        if (window.monaco) {
-            this.createMonacoDiff(finding);
-        } else {
-            // Load Monaco from CDN dynamically
-            const loaderScript = document.createElement("script");
-            loaderScript.src = "https://cdnjs.cloudflare.com/ajax/libs/require.js/2.3.6/require.min.js";
-            loaderScript.onload = () => {
-                window.require.config({ paths: { vs: 'https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.45.0/min/vs' } });
-                window.require(['vs/editor/editor.main'], () => {
-                    this.createMonacoDiff(finding);
-                });
-            };
-            document.body.appendChild(loaderScript);
+        if (previewBtn) previewBtn.classList.remove("hidden");
+        if (applyBtn) {
+            applyBtn.classList.remove("hidden");
+            const newApplyBtn = applyBtn.cloneNode(true);
+            applyBtn.parentNode.replaceChild(newApplyBtn, applyBtn);
+            newApplyBtn.addEventListener("click", () => {
+                eventBus.emit("toastAlert", { title: "Patch Applied", desc: `Modified target code inside ${finding.file || 'source'}`, type: "success" });
+                newApplyBtn.innerHTML = "Applied ✓";
+                newApplyBtn.disabled = true;
+            });
         }
+
+        const origCode = finding.original || finding.original_code || "# Original code snippet";
+        const suggCode = finding.suggested || finding.suggested_code || "# Recommended remediation";
+
+        // Render robust, clean side-by-side diff in panel
+        container.innerHTML = `
+            <div class="h-full flex flex-col font-code text-xs bg-[#090b0e] border border-white/5 overflow-auto p-4 gap-4">
+                <div class="p-3 bg-[#FF5A4F]/10 border border-[#FF5A4F]/20 rounded-lg">
+                    <div class="text-[#FF6B6B] font-bold mb-2 flex items-center justify-between">
+                        <span>- Original Vulnerable Line (${finding.file || 'code'}:${finding.line || finding.line_number || 1})</span>
+                        <span class="badge-premium badge-premium-danger">${finding.severity || 'vulnerable'}</span>
+                    </div>
+                    <pre class="text-[#FF7B72] overflow-x-auto whitespace-pre-wrap">${this.escapeHtml(origCode)}</pre>
+                </div>
+                <div class="p-3 bg-[#22C55E]/10 border border-[#22C55E]/20 rounded-lg">
+                    <div class="text-[#22C55E] font-bold mb-2 flex items-center justify-between">
+                        <span>+ Recommended Autonomous Remediation</span>
+                        <span class="badge-premium badge-premium-success">Auto-Fix</span>
+                    </div>
+                    <pre class="text-[#22C55E] overflow-x-auto whitespace-pre-wrap">${this.escapeHtml(suggCode)}</pre>
+                </div>
+            </div>
+        `;
     },
 
-    createMonacoDiff(finding) {
-        const container = document.getElementById("monaco-diff-container");
-        if (!container) return;
-        
-        container.innerHTML = "";
-        
-        const originalModel = window.monaco.editor.createModel(finding.original, "python");
-        const modifiedModel = window.monaco.editor.createModel(finding.suggested, "python");
-        
-        window.diffEditor = window.monaco.editor.createDiffEditor(container, {
-            theme: 'vs-dark',
-            automaticLayout: true,
-            fontSize: 13,
-            fontFamily: 'JetBrains Mono',
-            readOnly: true,
-            lineHeight: 20
-        });
-        
-        window.diffEditor.setModel({
-            original: originalModel,
-            modified: modifiedModel
-        });
+    escapeHtml(text) {
+        if (!text) return "";
+        return text
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;")
+            .replace(/'/g, "&#039;");
     }
 };
 export default repositoryReviewPanel;

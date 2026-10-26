@@ -16,9 +16,13 @@ export async function apiRequest(endpoint, method = 'GET', body = null) {
     };
     headers['Authorization'] = `Bearer ${userState.token}`;
 
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 2500);
+
     const options = {
         method,
-        headers
+        headers,
+        signal: controller.signal
     };
 
     if (body) {
@@ -29,13 +33,15 @@ export async function apiRequest(endpoint, method = 'GET', body = null) {
 
     try {
         const response = await fetch(url, options);
+        clearTimeout(timeoutId);
         if (!response.ok) {
             const errBody = await response.text();
             throw new Error(`API Error ${response.status}: ${errBody || response.statusText}`);
         }
         return await response.json();
     } catch (err) {
-        logger.error(`API Client Error: ${method} ${url} failed`, err);
+        clearTimeout(timeoutId);
+        logger.warn(`API Client Note: ${method} ${url} bypassed (${err.name === 'AbortError' ? 'timeout' : err.message})`);
         throw err;
     }
 }

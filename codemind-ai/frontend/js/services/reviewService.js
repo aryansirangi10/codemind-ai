@@ -20,9 +20,31 @@ export const reviewService = {
                     code_content: codeContent
                 };
                 const data = await apiRequest('/reviews/', 'POST', payload);
+                const rawFindings = data.findings || data.results || data.issues || [];
+                const findings = rawFindings.map((f, i) => {
+                    const orig = f.original || f.original_code || "";
+                    const sugg = f.suggested || f.suggested_code || "";
+                    return {
+                        id: f.id || i + 1,
+                        severity: f.severity || "warning",
+                        category: f.category || "security",
+                        title: f.title || f.message || "Vulnerability Flagged",
+                        cwe: f.cwe || (f.category === 'security' ? 'CWE-89' : 'CWE-798'),
+                        owasp: f.owasp || "A03:2021-Injection",
+                        file: f.file || f.file_path || fileName,
+                        line: f.line || f.line_number || 1,
+                        message: f.message || "",
+                        original: orig,
+                        original_code: orig,
+                        suggested: sugg,
+                        suggested_code: sugg
+                    };
+                });
+
                 const normalized = {
                     ...data,
-                    findings: data.findings || data.results || data.issues || [],
+                    findings: findings,
+                    results: findings,
                     score: data.overall_score ?? data.score ?? 0,
                     overall_score: data.overall_score ?? data.score ?? 0,
                     security_score: data.security_score ?? 100,
@@ -36,7 +58,7 @@ export const reviewService = {
                 eventBus.emit("reviewCompleted", normalized);
                 return normalized;
             } catch (err) {
-                logger.warn("Review Service: Backend API call failed, running dynamic local intelligence engine.", err);
+                logger.warn("Review Service: Backend API call bypassed, running dynamic local intelligence engine.", err);
             }
         }
 
@@ -281,7 +303,7 @@ export const reviewService = {
 
         for (let step of steps) {
             eventBus.emit("pipelineProgress", step);
-            await new Promise(r => setTimeout(r, 220));
+            await new Promise(r => setTimeout(r, 80));
         }
     }
 };

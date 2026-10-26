@@ -146,6 +146,8 @@ export const codeReviewView = {
 
         this.bindEvents();
         this.updateStats();
+        // Auto-run initial code audit so studio displays live metrics immediately
+        this.executeReview();
     },
 
     bindEvents() {
@@ -406,12 +408,12 @@ export const codeReviewView = {
                             <p class="text-[11px] text-[#B8BDC7] leading-relaxed">${f.message || f.description || ''}</p>
 
                             <!-- Diff Box -->
-                            ${f.original && f.suggested ? `
+                            ${(f.original || f.original_code) && (f.suggested || f.suggested_code) ? `
                                 <div class="rounded-lg overflow-hidden border border-white/5 font-code text-[11px] bg-black/50">
                                     <div class="px-3 py-1.5 bg-[#FF5A4F]/10 border-b border-[#FF5A4F]/20 text-[#FF6B6B] flex items-center justify-between">
                                         <span>- Original Vulnerable Line</span>
                                     </div>
-                                    <pre class="p-3 text-[#FF7B72] overflow-x-auto"><code>${this.escapeHtml(f.original)}</code></pre>
+                                    <pre class="p-3 text-[#FF7B72] overflow-x-auto"><code>${this.escapeHtml(f.original || f.original_code)}</code></pre>
 
                                     <div class="px-3 py-1.5 bg-[#22C55E]/10 border-b border-[#22C55E]/20 text-[#22C55E] flex items-center justify-between">
                                         <span>+ Recommended Remediation</span>
@@ -419,7 +421,7 @@ export const codeReviewView = {
                                             Apply Fix ➔
                                         </button>
                                     </div>
-                                    <pre class="p-3 text-[#22C55E] overflow-x-auto"><code>${this.escapeHtml(f.suggested)}</code></pre>
+                                    <pre class="p-3 text-[#22C55E] overflow-x-auto"><code>${this.escapeHtml(f.suggested || f.suggested_code)}</code></pre>
                                 </div>
                             ` : ''}
                         </div>
@@ -446,14 +448,16 @@ export const codeReviewView = {
         if (!input) return;
 
         let code = input.value;
-        if (finding.original && finding.suggested) {
-            if (code.includes(finding.original)) {
-                code = code.replace(finding.original, finding.suggested);
+        const orig = finding.original || finding.original_code;
+        const sugg = finding.suggested || finding.suggested_code;
+        if (orig && sugg) {
+            if (code.includes(orig)) {
+                code = code.replace(orig, sugg);
                 input.value = code;
                 this.updateStats();
                 eventBus.emit("toastAlert", {
                     title: "Remediation Applied",
-                    desc: `Replaced vulnerable code on Line ${finding.line || 1}`,
+                    desc: `Replaced vulnerable code on Line ${finding.line || finding.line_number || 1}`,
                     type: "success"
                 });
                 // Re-evaluate automatically to show improved health score!
