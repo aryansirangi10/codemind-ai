@@ -11,7 +11,7 @@ export const authService = {
         // Since OAuth2 standard FastAPI uses Form data, we use URLSearchParams in real life.
         // For standard local fallback testing or FastAPI compatibility:
         try {
-            const url = "http://localhost:8000/api/v1/auth/login";
+            const url = "http://localhost:8123/api/v1/auth/login";
             const formData = new URLSearchParams();
             formData.append('username', email);
             formData.append('password', password);
@@ -44,7 +44,7 @@ export const authService = {
     },
 
     async fetchMe(token) {
-        const url = "http://localhost:8000/api/v1/auth/me";
+        const url = "http://localhost:8123/api/v1/auth/me";
         const response = await fetch(url, {
             headers: { 'Authorization': `Bearer ${token}` }
         });

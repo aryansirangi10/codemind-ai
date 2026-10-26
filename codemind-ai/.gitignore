@@ -109,6 +109,9 @@ env/
 # Local Database
 backend/codemind.db
 backend/codemind.db-journal
+codemind.db
+codemind.db-journal
+*.db
 
 # Environment Variables
 .env

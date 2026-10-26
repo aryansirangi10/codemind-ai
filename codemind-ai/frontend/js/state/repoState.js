@@ -27,7 +27,7 @@ class RepoState {
                             "review.py": "def parse_ast(code):\n    # TODO: implement AST verification compiler\n    pass"
                         },
                         "core": {
-                            "config.py": "VITE_API_URL = 'http://localhost:8000'\nVITE_APP_NAME = 'CodeMind AI'"
+                            "config.py": "VITE_API_URL = 'http://localhost:8123'\nVITE_APP_NAME = 'CodeMind AI'"
                         }
                     },
                     "main.py": "import uvicorn\nfrom fastapi import FastAPI\napp = FastAPI()"

@@ -51,7 +51,7 @@ export const playgroundView = {
                                 <button class="hover:text-white font-bold select-none cursor-pointer tab-pg-code" data-lang="python">Python</button>
                                 <button class="hover:text-white font-bold select-none cursor-pointer tab-pg-code" data-lang="js">JavaScript</button>
                             </div>
-                            <pre class="text-xs font-code text-muted overflow-x-auto text-left h-24 p-2 bg-[#050505]" id="pg-code-preview"><code>curl -X POST "http://localhost:8000/api/v1/reviews/" \\
+                            <pre class="text-xs font-code text-muted overflow-x-auto text-left h-24 p-2 bg-[#050505]" id="pg-code-preview"><code>curl -X POST "http://localhost:8123/api/v1/reviews/" \\
   -H "Authorization: Bearer mock_jwt_token_auth" \\
   -H "Content-Type: application/json" \\
   -d '{"project_id": 1, "code": "def query_db(token): ..."}'</code></pre>
@@ -136,11 +136,11 @@ export const playgroundView = {
                 const preview = document.getElementById("pg-code-preview");
                 
                 if (lang === "python") {
-                    preview.innerHTML = `<code>import requests\n\nurl = "http://localhost:8000/api/v1/reviews/"\nheaders = {"Authorization": "Bearer mock_jwt_token_auth"}\npayload = {"project_id": 1, "code": "..."}\n\nresponse = requests.post(url, json=payload, headers=headers)</code>`;
+                    preview.innerHTML = `<code>import requests\n\nurl = "http://localhost:8123/api/v1/reviews/"\nheaders = {"Authorization": "Bearer mock_jwt_token_auth"}\npayload = {"project_id": 1, "code": "..."}\n\nresponse = requests.post(url, json=payload, headers=headers)</code>`;
                 } else if (lang === "js") {
-                    preview.innerHTML = `<code>fetch("http://localhost:8000/api/v1/reviews/", {\n  method: "POST",\n  headers: {\n    "Authorization": "Bearer mock_jwt_token_auth",\n    "Content-Type": "application/json"\n  },\n  body: JSON.stringify({ project_id: 1, code: "..." })\n});</code>`;
+                    preview.innerHTML = `<code>fetch("http://localhost:8123/api/v1/reviews/", {\n  method: "POST",\n  headers: {\n    "Authorization": "Bearer mock_jwt_token_auth",\n    "Content-Type": "application/json"\n  },\n  body: JSON.stringify({ project_id: 1, code: "..." })\n});</code>`;
                 } else {
-                    preview.innerHTML = `<code>curl -X POST "http://localhost:8000/api/v1/reviews/" \\\\ \n  -H "Authorization: Bearer mock_jwt_token_auth" \\\\ \n  -d '{"project_id": 1, "code": "..."}'</code>`;
+                    preview.innerHTML = `<code>curl -X POST "http://localhost:8123/api/v1/reviews/" \\\\ \n  -H "Authorization: Bearer mock_jwt_token_auth" \\\\ \n  -d '{"project_id": 1, "code": "..."}'</code>`;
                 }
             });
         });

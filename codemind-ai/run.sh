@@ -13,18 +13,18 @@ echo -e "${BLUE}   CodeMind AI — Developer Launcher for macOS       ${NC}"
 echo -e "${BLUE}====================================================${NC}"
 
 # 1. Clean existing server ports if occupied
-echo -e "Checking port allocations (3000 & 8000)..."
+echo -e "Checking port allocations (3000 & 8123)..."
 PORT_3000_PID=$(lsof -t -i:3000)
-PORT_8000_PID=$(lsof -t -i:8000)
+PORT_8123_PID=$(lsof -t -i:8123)
 
-if [ ! -z "$PORT_3000_PID" ] || [ ! -z "$PORT_8000_PID" ]; then
-    echo -e "${RED}Ports 3000 or 8000 are already in use by background processes.${NC}"
+if [ ! -z "$PORT_3000_PID" ] || [ ! -z "$PORT_8123_PID" ]; then
+    echo -e "${RED}Ports 3000 or 8123 are already in use by background processes.${NC}"
     read -p "Do you want this script to clear them automatically? (y/n) " -n 1 -r
     echo
     if [[ $REPLY =~ ^[Yy]$ ]]; then
         echo -e "Clearing active ports..."
         [ ! -z "$PORT_3000_PID" ] && kill -9 $PORT_3000_PID
-        [ ! -z "$PORT_8000_PID" ] && kill -9 $PORT_8000_PID
+        [ ! -z "$PORT_8123_PID" ] && kill -9 $PORT_8123_PID
         echo -e "${GREEN}✓ Ports cleared successfully!${NC}"
     else
         echo -e "${RED}Aborted. Please free the ports manually and run again.${NC}"
@@ -37,10 +37,10 @@ echo -e "\nBooting FastAPI backend server..."
 if [ -d "backend/.venv" ]; then
     source backend/.venv/bin/activate
     cd backend
-    uvicorn app.main:app --host 127.0.0.1 --port 8000 > backend.log 2>&1 &
+    uvicorn app.main:app --host 127.0.0.1 --port 8123 > backend.log 2>&1 &
     BACKEND_PID=$!
     cd ..
-    echo -e "${GREEN}✓ Backend running on PID $BACKEND_PID (Port 8000)${NC}"
+    echo -e "${GREEN}✓ Backend running on PID $BACKEND_PID (Port 8123)${NC}"
 else
     echo -e "${RED}Error: Virtual env backend/.venv folder not found.${NC}"
     exit 1

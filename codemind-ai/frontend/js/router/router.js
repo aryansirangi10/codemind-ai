@@ -128,7 +128,10 @@ class Router {
             if (repoBreadcrumb) repoBreadcrumb.classList.add("hidden");
             if (subViewBreadcrumb) {
                 subViewBreadcrumb.classList.remove("hidden");
-                subViewBreadcrumb.querySelector("span").textContent = uiState.currentConsoleView.charAt(0).toUpperCase() + uiState.currentConsoleView.slice(1);
+                const label = uiState.currentConsoleView === 'codereview' 
+                    ? 'Code Review Studio' 
+                    : uiState.currentConsoleView.charAt(0).toUpperCase() + uiState.currentConsoleView.slice(1);
+                subViewBreadcrumb.querySelector("span").textContent = label;
             }
         }
     }

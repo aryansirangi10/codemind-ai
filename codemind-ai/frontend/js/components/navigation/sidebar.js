@@ -40,12 +40,16 @@ export const sidebarComponent = {
                 </div>
 
                 <!-- Menu Tabs list -->
-                <div class="flex flex-col gap-1.5 font-code text-xs">
+                <div class="flex flex-col gap-1.5 font-code text-xs" id="sidebar-nav-list">
                     <button class="sidebar-nav-item list-item-interactive" data-view="dashboard">
                         <span>📊 Dashboard</span>
                     </button>
+                    <button class="sidebar-nav-item list-item-interactive flex items-center justify-between" data-view="codereview">
+                        <span class="flex items-center gap-2"><span>⚡</span> <span>Code Review</span></span>
+                        <span class="badge-premium badge-premium-accent text-[9px] px-1.5 py-0.5">Studio</span>
+                    </button>
                     <button class="sidebar-nav-item list-item-interactive" data-view="repository">
-                        <span>📁 Active Repository</span>
+                        <span>📁 Repositories</span>
                     </button>
                     <button class="sidebar-nav-item list-item-interactive" data-view="team">
                         <span>👥 Team Space</span>
@@ -70,7 +74,7 @@ export const sidebarComponent = {
 
             <!-- Bottom User Profile Card -->
             <div class="flex flex-col gap-4">
-                <div class="p-3 bg-gradient-to-tr from-[#FF3B30]/10 to-[#6C5CE7]/10 border border-white/5 rounded-lg text-left">
+                <div class="p-3 bg-gradient-to-tr from-[#FF5A4F]/10 to-[#7C5CFF]/10 border border-white/5 rounded-lg text-left">
                     <div class="text-[10px] text-white font-bold mb-1 uppercase tracking-wider">Enterprise Status</div>
                     <div class="w-full h-1.5 bg-black/40 rounded-full overflow-hidden mb-2">
                         <div class="h-full bg-primary" style="width: 100%;"></div>
@@ -80,7 +84,7 @@ export const sidebarComponent = {
 
                 <div class="flex items-center justify-between border-t border-white/5 pt-4">
                     <div class="flex items-center gap-3">
-                        <div class="w-8 h-8 rounded-full bg-gradient-to-tr from-[#FF3B30] to-[#FF6B6B] flex items-center justify-center font-bold text-white text-xs">
+                        <div class="w-8 h-8 rounded-full bg-gradient-to-tr from-[#FF5A4F] to-[#FF7B72] flex items-center justify-center font-bold text-white text-xs">
                             ${initial}
                         </div>
                         <div class="text-left">
@@ -88,12 +92,23 @@ export const sidebarComponent = {
                             <div class="text-[9px] text-muted truncate max-w-[120px]">Lead Auditor</div>
                         </div>
                     </div>
-                    <button class="hover:text-[#FF3B30] text-muted text-xs cursor-pointer select-none" id="btn-sidebar-logout">➔</button>
+                    <button class="hover:text-[#FF5A4F] text-muted text-xs cursor-pointer select-none" id="btn-sidebar-logout" title="Log out">➔</button>
                 </div>
             </div>
         `;
 
         this.bindEvents();
+        this.updateActiveTab(uiState.currentConsoleView || "codereview");
+    },
+
+    updateActiveTab(view) {
+        document.querySelectorAll(".sidebar-nav-item").forEach(item => {
+            if (item.getAttribute("data-view") === view) {
+                item.classList.add("active");
+            } else {
+                item.classList.remove("active");
+            }
+        });
     },
 
     bindEvents() {
@@ -102,10 +117,12 @@ export const sidebarComponent = {
             item.addEventListener("click", () => {
                 const view = item.getAttribute("data-view");
                 uiState.setConsoleView(view);
-                if (view === "repository") {
-                    uiState.setRepoSubView("overview");
-                }
+                this.updateActiveTab(view);
             });
+        });
+
+        eventBus.on("consoleViewChanged", ({ consoleView }) => {
+            this.updateActiveTab(consoleView);
         });
 
         // Dropdown toggle

@@ -79,7 +79,7 @@ export const authView = {
                 await authService.login(email, password);
                 eventBus.emit("toastAlert", { title: "Authenticated", desc: `Welcome back ${email}!`, type: "success" });
                 uiState.setViewState("console");
-                uiState.setConsoleView("dashboard");
+                uiState.setConsoleView("codereview");
             } catch (err) {
                 eventBus.emit("toastAlert", { title: "Auth Error", desc: err.message, type: "danger" });
             }

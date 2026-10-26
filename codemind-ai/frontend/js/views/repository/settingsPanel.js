@@ -30,7 +30,7 @@ export const repositorySettings = {
                     <p class="text-xs text-muted">Automatically audit code commits when changes are pushed.</p>
                     <div class="flex flex-col gap-1.5">
                         <label class="text-xs text-muted font-semibold">Payload URL endpoint</label>
-                        <input type="text" value="http://localhost:8000/api/v1/webhooks/commits" readonly
+                        <input type="text" value="http://localhost:8123/api/v1/webhooks/commits" readonly
                             class="w-full h-10 px-3 bg-[#0c0c0c]/80 border border-white/5 rounded-md text-xs text-muted focus:outline-none">
                     </div>
                     <button class="btn-premium btn-premium-primary text-xs h-9 justify-center" id="btn-save-settings">

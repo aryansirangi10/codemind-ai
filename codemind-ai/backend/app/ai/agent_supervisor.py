@@ -75,36 +75,50 @@ def run_multi_agent_review(file_path: str, code_content: str, static_findings: L
     if "def " in code_content and '"""' not in code_content and "'''" not in code_content:
         doc_score = 70
         
+    has_critical = False
+    has_high = False
+
     for issue in all_issues:
         sev = issue.get("severity", "low").lower()
         cat = issue.get("category", "").lower()
-        
-        # Deduct based on severity and category
-        deduction = 5
+
+        deduction = 8
         if sev == "critical":
-            deduction = 25
+            deduction = 45
+            has_critical = True
         elif sev == "high":
-            deduction = 15
+            deduction = 25
+            has_high = True
         elif sev == "medium":
-            deduction = 8
-            
+            deduction = 14
+
         if cat == "security":
             security_score -= deduction
         elif cat == "performance":
             performance_score -= deduction
-        elif cat == "bug":
+        elif cat in ["bug", "bugs"]:
             bugs_score -= deduction
         elif cat in ["complexity", "smell", "style"]:
             complexity_score -= deduction
 
-    # Clamp scores between 25 and 100
-    security_score = max(25, min(100, security_score))
-    performance_score = max(25, min(100, performance_score))
-    bugs_score = max(25, min(100, bugs_score))
-    complexity_score = max(25, min(100, complexity_score))
+    # Clamp individual category scores
+    security_score = max(10, min(100, security_score))
+    performance_score = max(20, min(100, performance_score))
+    bugs_score = max(20, min(100, bugs_score))
+    complexity_score = max(20, min(100, complexity_score))
     
-    # Calculate overall average
-    overall_score = int((security_score + performance_score + bugs_score + complexity_score + doc_score) / 5)
+    # Calculate overall weighted score: security holds 40% weight
+    weighted_avg = int((security_score * 0.40) + (bugs_score * 0.25) + (performance_score * 0.15) + (complexity_score * 0.10) + (doc_score * 0.10))
+    
+    # Gatekeeper check: code with critical flaws cannot be given a passing health grade
+    if has_critical:
+        overall_score = min(35, weighted_avg)
+    elif has_high:
+        overall_score = min(58, weighted_avg)
+    else:
+        overall_score = weighted_avg
+        
+    overall_score = max(15, min(100, overall_score))
     
     return {
         "overall_score": overall_score,

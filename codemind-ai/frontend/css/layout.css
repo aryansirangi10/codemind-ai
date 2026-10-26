@@ -123,3 +123,61 @@ html, body {
     flex-direction: column;
     flex-shrink: 0;
 }
+
+/* 8. Dedicated Code Review Studio Layout */
+.studio-split-container {
+    display: flex;
+    flex-direction: row;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    height: calc(100vh - 120px);
+}
+
+.studio-editor-column {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    background: #14161a;
+    border-right: 1px solid var(--border);
+}
+
+.studio-results-column {
+    flex: 1.15;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    background: #111315;
+    overflow-y: auto;
+}
+
+.studio-code-textarea {
+    background-color: #0e1013 !important;
+    color: #f4f4f5 !important;
+    font-family: 'JetBrains Mono', monospace !important;
+    font-size: 13px !important;
+    line-height: 1.6 !important;
+    border: none !important;
+    outline: none !important;
+    resize: none !important;
+    width: 100% !important;
+    height: 100% !important;
+    padding: 16px !important;
+}
+
+.studio-code-textarea:focus {
+    outline: none !important;
+}
+
+@media (max-width: 1024px) {
+    .studio-split-container {
+        flex-direction: column;
+        overflow-y: auto;
+    }
+    .studio-editor-column, .studio-results-column {
+        flex: none;
+        width: 100%;
+        min-height: 380px;
+    }
+}

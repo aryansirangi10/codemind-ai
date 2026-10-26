@@ -13,6 +13,43 @@ from app.services.report_generator import generate_markdown_report, generate_htm
 
 router = APIRouter()
 
+
+def serialize_review(review: Review):
+    results = [
+        {
+            "id": result.id,
+            "file_path": result.file_path,
+            "line_number": result.line_number,
+            "category": result.category,
+            "severity": result.severity,
+            "message": result.message,
+            "original_code": result.original_code,
+            "suggested_code": result.suggested_code,
+        }
+        for result in review.results
+    ]
+    score = review.overall_score if review.overall_score is not None else 0
+    return {
+        "id": review.id,
+        "project_id": review.project_id,
+        "repository_id": review.repository_id,
+        "status": review.status,
+        "overall_score": score,
+        "security_score": review.security_score,
+        "performance_score": review.performance_score,
+        "bugs_score": review.bugs_score,
+        "complexity_score": review.complexity_score,
+        "doc_score": review.doc_score,
+        "commit_sha": review.commit_sha,
+        "created_at": review.created_at,
+        "score": score,
+        "results": results,
+        "findings": results,
+        "issues": results,
+        "summary": f"Health score {score}/100 with {len(results)} findings.",
+    }
+
+
 @router.post("/", response_model=ReviewOut, status_code=status.HTTP_201_CREATED)
 def trigger_code_review(
     upload: CodeUpload,
@@ -45,11 +82,14 @@ def trigger_code_review(
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
 
+    code_text = upload.effective_code
+    file_name = upload.file_name or "submitted_code.py"
+
     # 1. Run Static Analysis Linter
-    static_findings = analyze_file_content(upload.file_name, upload.code_content)
+    static_findings = analyze_file_content(file_name, code_text)
 
     # 2. Run Multi-Agent Review Pipeline
-    review_summary = run_multi_agent_review(upload.file_name, upload.code_content, static_findings)
+    review_summary = run_multi_agent_review(file_name, code_text, static_findings)
 
     # 3. Save Review metadata in DB
     db_review = Review(
@@ -70,7 +110,7 @@ def trigger_code_review(
     for issue in review_summary["issues"]:
         db_result = ReviewResult(
             review_id=db_review.id,
-            file_path=issue.get("file_path", upload.file_name),
+            file_path=issue.get("file_path", file_name),
             line_number=issue.get("line_number"),
             category=issue.get("category", "code"),
             severity=issue.get("severity", "info"),
@@ -79,10 +119,10 @@ def trigger_code_review(
             suggested_code=issue.get("suggested_code")
         )
         db.add(db_result)
-        
+    
     db.commit()
     db.refresh(db_review)
-    return db_review
+    return serialize_review(db_review)
 
 @router.get("/", response_model=List[ReviewOut])
 def read_reviews(
@@ -93,7 +133,8 @@ def read_reviews(
     query = db.query(Review).join(Project).filter(Project.owner_id == current_user.id)
     if project_id:
         query = query.filter(Review.project_id == project_id)
-    return query.order_by(Review.created_at.desc()).all()
+    reviews = query.order_by(Review.created_at.desc()).all()
+    return [serialize_review(review) for review in reviews]
 
 @router.get("/{review_id}", response_model=ReviewOut)
 def read_review(
@@ -107,7 +148,7 @@ def read_review(
     ).first()
     if not review:
         raise HTTPException(status_code=404, detail="Review report not found")
-    return review
+    return serialize_review(review)
 
 @router.get("/{review_id}/markdown", response_class=PlainTextResponse)
 def get_review_markdown(

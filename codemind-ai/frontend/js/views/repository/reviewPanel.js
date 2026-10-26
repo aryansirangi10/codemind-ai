@@ -14,12 +14,23 @@ export const repositoryReviewPanel = {
             <!-- 1. Left explorer tree for target reviews -->
             <div class="workspace-panel-sidebar p-4 select-none font-code text-xs text-left">
                 <div class="font-heading font-bold text-white uppercase tracking-wider mb-4 flex items-center justify-between">
-                    <span>Audit Targets</span>
+                    <span>Code Review</span>
                     <span class="badge-premium badge-premium-accent animate-pulse">Live</span>
                 </div>
                 <div class="flex flex-col gap-2">
+                    <label class="text-[10px] text-muted uppercase tracking-wider mb-1">Paste code</label>
+                    <textarea id="code-review-input" rows="12" class="w-full p-3 bg-[#0c0c0c] border border-white/5 rounded-md text-[11px] font-code text-[#FF6B6B] focus:outline-none focus:border-[#FF3B30]/40 resize-none">def two_sum(nums, target):
+    seen = {}
+    for i, num in enumerate(nums):
+        diff = target - num
+        if diff in seen:
+            return [seen[diff], i]
+        seen[num] = i
+    return []
+
+print(two_sum([2, 7, 11, 15], 9))</textarea>
                     <button class="btn-premium btn-premium-primary text-xs h-9 w-full mb-4 justify-center" id="btn-trigger-review-scan">
-                        ➔ Run Workspace Scan
+                        ➔ Analyze Code
                     </button>
                     <div class="flex flex-col gap-1" id="review-files-tree">
                         <div class="py-1 px-2 hover:bg-white/5 rounded text-white cursor-pointer select-none">
@@ -121,11 +132,14 @@ export const repositoryReviewPanel = {
             });
         }
 
-        const fileCode = repoState.getFileContents("app/api/auth.py");
+        const codeInput = document.getElementById("code-review-input");
+        const fileCode = codeInput && codeInput.value.trim()
+            ? codeInput.value
+            : repoState.getFileContents("app/api/auth.py");
         await reviewService.runReview(fileCode);
         
         triggerBtn.disabled = false;
-        triggerBtn.innerHTML = "➔ Run Workspace Scan";
+        triggerBtn.innerHTML = "➔ Analyze Code";
     },
 
     logPipelineStep(step) {
@@ -153,15 +167,37 @@ export const repositoryReviewPanel = {
         const list = document.getElementById("review-findings-list");
         if (!list) return;
 
-        list.innerHTML = data.findings.map(f => `
+        const findings = data.findings || [];
+        const score = data.overall_score ?? data.score ?? 0;
+        let scoreColor = score <= 35 ? '#FF5A4F' : score <= 60 ? '#F59E0B' : '#22C55E';
+        let badgeClass = score <= 35 ? 'badge-premium-danger' : score <= 60 ? 'badge-premium-warning' : 'badge-premium-success';
+        let statusText = score <= 35 ? 'CRITICAL RISK' : score <= 60 ? 'HIGH RISK' : 'HEALTHY';
+
+        const scoreHtml = `
+            <div class="glass-panel p-4 flex flex-col gap-2 border-l-4 mb-4" style="border-left-color: ${scoreColor}; background: #181A1F;">
+                <div class="flex items-center justify-between">
+                    <span class="text-[10px] uppercase tracking-wider text-muted font-bold">Health Score</span>
+                    <span class="badge-premium ${badgeClass}">${statusText}</span>
+                </div>
+                <div class="text-3xl font-heading font-extrabold" style="color: ${scoreColor};">${score}/100</div>
+                <div class="text-[11px] text-muted">${data.summary || 'Code analysis completed.'}</div>
+            </div>
+        `;
+
+        if (findings.length === 0) {
+            list.innerHTML = `${scoreHtml}<div class="text-muted text-xs p-3 border border-white/5 rounded-lg bg-white/5">🎉 No critical issues found in the submitted code.</div>`;
+            return;
+        }
+
+        list.innerHTML = scoreHtml + findings.map(f => `
             <div class="glass-panel p-4 flex flex-col gap-2 border-l-2 ${f.severity === 'critical' ? 'border-[#FF3B30]' : 'border-[#F59E0B]'} bg-[#161212]/10 hover:border-white/20 transition-colors cursor-pointer finding-alert-item" data-finding-id="${f.id}">
                 <div class="flex items-center justify-between">
                     <span class="badge-premium ${f.severity === 'critical' ? 'badge-premium-danger' : 'badge-premium-warning'}">${f.severity}</span>
-                    <span class="text-muted font-bold">${f.cwe}</span>
+                    <span class="text-muted font-bold">${f.cwe || 'Code Risk'}</span>
                 </div>
                 <div class="font-heading font-bold text-white text-xs mb-1">${f.title}</div>
-                <div class="text-[10px] text-muted mb-2">${f.file}:${f.line}</div>
-                <div class="text-[10px] text-muted">OWASP: ${f.owasp}</div>
+                <div class="text-[10px] text-muted mb-2">${f.file || f.file_path || 'submitted_code.py'}:${f.line || f.line_number || 1}</div>
+                <div class="text-[10px] text-muted">OWASP: ${f.owasp || 'General Review'}</div>
             </div>
         `).join('');
 
@@ -169,7 +205,7 @@ export const repositoryReviewPanel = {
         document.querySelectorAll(".finding-alert-item").forEach(item => {
             item.addEventListener("click", () => {
                 const id = parseInt(item.getAttribute("data-finding-id"));
-                const finding = data.findings.find(f => f.id === id);
+                const finding = findings.find(f => Number(f.id) === id);
                 if (finding) {
                     this.loadDiffEditor(finding);
                 }
@@ -177,9 +213,7 @@ export const repositoryReviewPanel = {
         });
 
         // Focus the first finding automatically
-        if (data.findings.length > 0) {
-            this.loadDiffEditor(data.findings[0]);
-        }
+        this.loadDiffEditor(findings[0]);
     },
 
     loadDiffEditor(finding) {

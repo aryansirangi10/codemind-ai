@@ -14,16 +14,25 @@ export const dashboardView = {
         // Fetch repositories
         const repos = await repositoryService.loadProjects();
         const userName = userState.currentUser ? userState.currentUser.name || "Auditor" : "Developer";
+        const avgHealth = repos.length > 0 
+            ? Math.round(repos.reduce((acc, r) => acc + (r.score || 85), 0) / repos.length) 
+            : 88;
 
         container.innerHTML = `
             <div class="workspace-scroll-pane text-left">
                 <!-- Welcome Banner -->
-                <div class="flex items-center justify-between mb-8">
+                <div class="flex items-center justify-between mb-8 flex-wrap gap-4">
                     <div>
                         <h2 class="text-3xl font-heading font-bold text-white mb-1">Welcome back, ${userName}</h2>
                         <p class="text-sm text-muted">Here is the executive health summary for the ${repoState.activeOrg.name} organization.</p>
                     </div>
-                    <div class="badge-premium badge-premium-success">Org License Valid</div>
+                    <div class="flex items-center gap-3">
+                        <button class="btn-premium btn-premium-primary text-xs h-9 px-4 font-bold flex items-center gap-2 shadow-lg shadow-[#FF5A4F]/20" id="btn-quick-code-review">
+                            <span>⚡</span>
+                            <span>Open Code Review Studio</span>
+                        </button>
+                        <div class="badge-premium badge-premium-success">Org License Valid</div>
+                    </div>
                 </div>
 
                 <!-- Executive Health Grid -->
@@ -31,8 +40,8 @@ export const dashboardView = {
                     <div class="glass-panel p-4 flex flex-col justify-between">
                         <span class="text-xs text-muted font-medium mb-2 block">Organization Health</span>
                         <div class="flex items-baseline gap-2">
-                            <span class="text-3xl font-heading font-bold text-white">92%</span>
-                            <span class="text-xs text-success font-semibold">▲ 1.4%</span>
+                            <span class="text-3xl font-heading font-bold text-white">${avgHealth}%</span>
+                            <span class="text-xs text-success font-semibold">▲ Active</span>
                         </div>
                     </div>
                     <div class="glass-panel p-4 flex flex-col justify-between">
@@ -126,10 +135,21 @@ export const dashboardView = {
         this.renderCalendarHeatmap();
         this.startActivityTicker();
 
+        // Bind quick code review trigger
+        const quickReviewBtn = document.getElementById("btn-quick-code-review");
+        if (quickReviewBtn) {
+            quickReviewBtn.addEventListener("click", () => {
+                uiState.setConsoleView("codereview");
+            });
+        }
+
         // Bind creation modal trigger
-        document.getElementById("btn-dashboard-new-repo").addEventListener("click", () => {
-            eventBus.emit("openNewProjectModal");
-        });
+        const newRepoBtn = document.getElementById("btn-dashboard-new-repo");
+        if (newRepoBtn) {
+            newRepoBtn.addEventListener("click", () => {
+                eventBus.emit("openNewProjectModal");
+            });
+        }
     },
 
     renderReposList(repos) {

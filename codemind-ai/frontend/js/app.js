@@ -20,6 +20,7 @@ import { playgroundView } from './views/playground.js';
 import { billingView } from './views/billing.js';
 import { logsView } from './views/logs.js';
 import { settingsView } from './views/settings.js';
+import { codeReviewView } from './views/codereview.js';
 
 // Repository Subviews
 import { repositoryOverview } from './views/repository/overview.js';
@@ -68,9 +69,9 @@ class App {
 
         // 5. Initial routing check
         if (userState.isLoggedIn()) {
-            logger.info("Session found. Entering Console space.");
+            logger.info("Session found. Entering Code Review studio.");
             uiState.setViewState("console");
-            uiState.setConsoleView("dashboard");
+            uiState.setConsoleView("codereview");
         } else {
             logger.info("No active session. Rendering Landing default.");
             uiState.setViewState("landing");
@@ -80,6 +81,7 @@ class App {
     bindViewListeners() {
         // Console view switches
         eventBus.on("initConsoleView_dashboard", () => dashboardView.render());
+        eventBus.on("initConsoleView_codereview", () => codeReviewView.render());
         eventBus.on("initConsoleView_repository", () => {
             repositoryView.render();
             // Default to overview subtab on load

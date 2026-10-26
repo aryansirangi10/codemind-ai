@@ -6,13 +6,15 @@ import { logger } from '../utils/logger.js';
 
 export async function apiRequest(endpoint, method = 'GET', body = null) {
     const url = `${API_BASE}${endpoint}`;
+
+    if (!userState.isLoggedIn()) {
+        throw new Error('Authentication required. Please log in to continue.');
+    }
+
     const headers = {
         'Content-Type': 'application/json'
     };
-
-    if (userState.isLoggedIn()) {
-        headers['Authorization'] = `Bearer ${userState.token}`;
-    }
+    headers['Authorization'] = `Bearer ${userState.token}`;
 
     const options = {
         method,

@@ -281,13 +281,12 @@ export const landingView = {
             });
         });
         document.getElementById("btn-landing-demo").addEventListener("click", () => {
-            // Bypass login directly to demo console
             uiState.setViewState("console");
-            uiState.setConsoleView("dashboard");
+            uiState.setConsoleView("codereview");
         });
         document.getElementById("btn-hero-demo").addEventListener("click", () => {
             uiState.setViewState("console");
-            uiState.setConsoleView("dashboard");
+            uiState.setConsoleView("codereview");
         });
     }
 };

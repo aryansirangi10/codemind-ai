@@ -44,13 +44,13 @@ app.include_router(api_router, prefix=settings.API_V1_STR)
 def seed_mock_data():
     db = SessionLocal()
     try:
-        # Check if database is already seeded
-        user_count = db.query(User).count()
-        if user_count > 0:
-            logger.info("Database already seeded. Skipping initial mockup data injection.")
+        # Check if default developer is already seeded
+        dev_user = db.query(User).filter(User.email == "dev@codemind.ai").first()
+        if dev_user:
+            logger.info("Default demo user already seeded. Skipping initial mockup data injection.")
             return
             
-        logger.info("Database empty. Seeding CodeMind AI premium mock data...")
+        logger.info("Default developer missing. Seeding CodeMind AI premium mock data...")
         
         # 1. Create Default Developer
         hashed_pwd = get_password_hash("password123")

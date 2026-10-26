@@ -179,3 +179,44 @@
 .modal-overlay.open .modal-content {
     transform: scale(1);
 }
+
+/* 7. Code Review Studio & Controls */
+.btn-preset {
+    cursor: pointer;
+    font-size: 11px;
+    font-weight: 500;
+    transition: all var(--transition-fast);
+}
+
+.btn-preset:hover {
+    transform: translateY(-1px);
+}
+
+.btn-preset:active {
+    transform: scale(0.97);
+}
+
+.finding-studio-card {
+    transition: transform var(--transition-fast), border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.finding-studio-card:hover {
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+}
+
+/* Scrollbars */
+::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+}
+::-webkit-scrollbar-track {
+    background: transparent;
+}
+::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.1);
+    border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.2);
+}
+

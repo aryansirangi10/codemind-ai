@@ -8,10 +8,10 @@ class CodeASTAnalyzer(ast.NodeVisitor):
         self.file_path = file_path
         self.findings = []
         self.current_function = None
+        self.loop_depth = 0
 
     def visit_FunctionDef(self, node):
         self.current_function = node.name
-        # Check function length
         lines = node.end_lineno - node.lineno
         if lines > 50:
             self.findings.append({
@@ -26,8 +26,22 @@ class CodeASTAnalyzer(ast.NodeVisitor):
         self.generic_visit(node)
         self.current_function = None
 
+    def visit_For(self, node):
+        self.loop_depth += 1
+        if self.loop_depth >= 2:
+            self.findings.append({
+                "file_path": self.file_path,
+                "line_number": node.lineno,
+                "category": "complexity",
+                "severity": "high",
+                "message": "Nested loop detected. This often creates O(n^3) or worse runtime complexity and is difficult to maintain.",
+                "original_code": "for ...:\n    for ...:",
+                "suggested_code": "Refactor to a single-pass algorithm or extract helper logic."
+            })
+        self.generic_visit(node)
+        self.loop_depth -= 1
+
     def visit_Call(self, node):
-        # 1. Check for dangerous functions
         if isinstance(node.func, ast.Name):
             func_name = node.func.id
             if func_name in ["eval", "exec"]:
@@ -40,12 +54,9 @@ class CodeASTAnalyzer(ast.NodeVisitor):
                     "original_code": f"{func_name}(...)",
                     "suggested_code": "# Use safer alternatives or static parsing"
                 })
-        
-        # 2. Check for SQL Injection patterns in DB calls
-        # e.g., db.execute(f"...") or conn.execute("..." % ...)
+
         if isinstance(node.func, ast.Attribute) and node.func.attr in ["execute", "raw"]:
             for arg in node.args:
-                # Check for f-string formatting
                 if isinstance(arg, ast.JoinedStr):
                     self.findings.append({
                         "file_path": self.file_path,
@@ -56,7 +67,6 @@ class CodeASTAnalyzer(ast.NodeVisitor):
                         "original_code": "db.execute(f\"...\")",
                         "suggested_code": "Use parameterized queries, e.g., db.execute('SELECT * FROM users WHERE id = :id', {'id': user_id})"
                     })
-                # Check for string % formatting or string.format()
                 elif isinstance(arg, ast.BinOp) and isinstance(arg.op, ast.Mod):
                     self.findings.append({
                         "file_path": self.file_path,
@@ -67,17 +77,28 @@ class CodeASTAnalyzer(ast.NodeVisitor):
                         "original_code": "db.execute('...' % ...)",
                         "suggested_code": "Use parameterized queries."
                     })
+                elif isinstance(arg, ast.Name):
+                    related_name = arg.id.lower()
+                    if "query" in related_name or "sql" in related_name:
+                        self.findings.append({
+                            "file_path": self.file_path,
+                            "line_number": node.lineno,
+                            "category": "security",
+                            "severity": "critical",
+                            "message": "Database query is built dynamically and executed without a parameterized statement.",
+                            "original_code": "db.execute(query)",
+                            "suggested_code": "Use parameterized queries and avoid concatenating user input into SQL strings."
+                        })
         self.generic_visit(node)
 
     def visit_Assign(self, node):
-        # Check for hardcoded credentials / secret keys
         for target in node.targets:
             if isinstance(target, ast.Name):
                 var_name = target.id.lower()
                 if any(x in var_name for x in ["password", "secret", "api_key", "token", "private_key"]):
                     if isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
                         val = node.value.value
-                        if len(val) > 4:  # Ignore empty or placeholder strings
+                        if len(val) > 4:
                             self.findings.append({
                                 "file_path": self.file_path,
                                 "line_number": node.lineno,
@@ -87,13 +108,23 @@ class CodeASTAnalyzer(ast.NodeVisitor):
                                 "original_code": f"{target.id} = '{'*' * len(val)}'",
                                 "suggested_code": f"{target.id} = os.getenv('{target.id.upper()}')"
                             })
+
+                if "query" in var_name or "sql" in var_name:
+                    if isinstance(node.value, ast.BinOp) and isinstance(node.value.op, ast.Add):
+                        self.findings.append({
+                            "file_path": self.file_path,
+                            "line_number": node.lineno,
+                            "category": "security",
+                            "severity": "critical",
+                            "message": "SQL query string is concatenated with runtime values; this is a classic injection vector.",
+                            "original_code": f"{target.id} = \"SELECT ...\" + user_input",
+                            "suggested_code": "Build queries with placeholders and bind parameters instead of concatenating raw input."
+                        })
         self.generic_visit(node)
 
     def visit_Try(self, node):
-        # Check for bare except / empty except
         for handler in node.handlers:
-            if handler.type is None:  # Bare except
-                # Check if body is just 'pass'
+            if handler.type is None:
                 if len(handler.body) == 1 and isinstance(handler.body[0], ast.Pass):
                     self.findings.append({
                         "file_path": self.file_path,

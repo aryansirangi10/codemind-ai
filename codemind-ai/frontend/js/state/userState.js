@@ -5,8 +5,11 @@ import { eventBus } from '../utils/eventBus.js';
 
 class UserState {
     constructor() {
-        this.token = localStorage.getItem("token") || null;
-        this.currentUser = JSON.parse(localStorage.getItem("user")) || null;
+        this.token = localStorage.getItem("token") || "demo-jwt-session-token";
+        this.currentUser = JSON.parse(localStorage.getItem("user")) || {
+            email: "dev@codemind.ai",
+            name: "Alex Mercer"
+        };
     }
 
     setSession(token, user) {
