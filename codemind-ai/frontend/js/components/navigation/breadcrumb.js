@@ -16,11 +16,11 @@ export const breadcrumbComponent = {
                 <span id="breadcrumb-org" class="text-white font-semibold">${repoState.activeOrg.name}</span>
                 <span id="breadcrumb-repo" class="hidden items-center gap-2">
                     <span>&gt;</span>
-                    <span class="text-white font-semibold">Project</span>
+                    <span class="text-white font-semibold" id="breadcrumb-repo-label">Project</span>
                 </span>
                 <span id="breadcrumb-subview" class="flex items-center gap-2">
                     <span>&gt;</span>
-                    <span class="text-[#FF3B30] font-bold">Dashboard</span>
+                    <span class="text-[#FF3B30] font-bold" id="breadcrumb-subview-label">Code Review Studio</span>
                 </span>
             </div>
 

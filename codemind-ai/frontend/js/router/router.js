@@ -112,17 +112,19 @@ class Router {
         const orgBreadcrumb = document.getElementById("breadcrumb-org");
         const repoBreadcrumb = document.getElementById("breadcrumb-repo");
         const subViewBreadcrumb = document.getElementById("breadcrumb-subview");
+        const repoLabel = document.getElementById("breadcrumb-repo-label");
+        const subViewLabel = document.getElementById("breadcrumb-subview-label");
         
         if (orgBreadcrumb) orgBreadcrumb.textContent = repoState.activeOrg.name;
         
         if (uiState.currentConsoleView === 'repository') {
             if (repoBreadcrumb) {
                 repoBreadcrumb.classList.remove("hidden");
-                repoBreadcrumb.querySelector("span").textContent = repoState.activeProject ? repoState.activeProject.name : "Select Repository";
+                if (repoLabel) repoLabel.textContent = repoState.activeProject ? repoState.activeProject.name : "Select Repository";
             }
             if (subViewBreadcrumb) {
                 subViewBreadcrumb.classList.remove("hidden");
-                subViewBreadcrumb.querySelector("span").textContent = uiState.currentRepoSubView.charAt(0).toUpperCase() + uiState.currentRepoSubView.slice(1);
+                if (subViewLabel) subViewLabel.textContent = uiState.currentRepoSubView.charAt(0).toUpperCase() + uiState.currentRepoSubView.slice(1);
             }
         } else {
             if (repoBreadcrumb) repoBreadcrumb.classList.add("hidden");
@@ -131,7 +133,9 @@ class Router {
                 const label = uiState.currentConsoleView === 'codereview' 
                     ? 'Code Review Studio' 
                     : uiState.currentConsoleView.charAt(0).toUpperCase() + uiState.currentConsoleView.slice(1);
-                subViewBreadcrumb.querySelector("span").textContent = label;
+                if (subViewLabel) {
+                    subViewLabel.textContent = label;
+                }
             }
         }
     }

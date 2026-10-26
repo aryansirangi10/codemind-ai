@@ -11,6 +11,10 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <link href="https://api.fontshare.com/v2/css?f[]=satoshi@300,400,500,700,900&f[]=clash-display@400,500,600,700&display=swap" rel="stylesheet">
 
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+    <meta http-equiv="Pragma" content="no-cache">
+    <meta http-equiv="Expires" content="0">
+
     <!-- Design System Stylesheets -->
     <link rel="stylesheet" href="css/tokens.css">
     <link rel="stylesheet" href="css/layout.css">
@@ -44,10 +48,10 @@
             <div id="console-view-dashboard" class="console-page-view hidden"></div>
 
             <!-- Dedicated Instant Code Review Studio -->
-            <div id="console-view-codereview" class="console-page-view hidden h-full flex flex-col min-h-0"></div>
+            <div id="console-view-codereview" class="console-page-view hidden flex-1 flex flex-col min-h-0 overflow-hidden"></div>
 
             <!-- Repository Space (contains sub-tabs: Overview, Explorer, Reviews, Security, Analytics, Reports, Settings) -->
-            <div id="console-view-repository" class="console-page-view hidden h-full flex flex-col min-h-0"></div>
+            <div id="console-view-repository" class="console-page-view hidden flex-1 flex flex-col min-h-0"></div>
 
             <!-- Team Collaboration Page -->
             <div id="console-view-team" class="console-page-view hidden"></div>
@@ -70,6 +74,6 @@
     </div>
 
     <!-- Script Entrypoint Modules loader -->
-    <script type="module" src="js/app.js"></script>
+    <script type="module" src="js/app.js?v=20261027_03"></script>
 </body>
 </html>
