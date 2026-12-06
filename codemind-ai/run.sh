@@ -17,13 +17,23 @@ die() { printf "${c_red}✗ %s${c_off}\n" "$*" >&2; exit 1; }
 
 command -v python3 >/dev/null || die "python3 is required (3.9 or newer)."
 
-if [ ! -x "$VENV/bin/python" ]; then
-  say "Creating virtual environment in backend/.venv"
-  python3 -m venv "$VENV"
+venv_healthy() {
+  [ -x "$VENV/bin/python" ] && "$VENV/bin/python" -c "import pip" >/dev/null 2>&1
+}
+if ! venv_healthy; then
+  if [ -d "$VENV" ]; then
+    say "The virtual environment in backend/.venv is incomplete; rebuilding it"
+    python3 -m venv --clear "$VENV"
+  else
+    say "Creating virtual environment in backend/.venv"
+    python3 -m venv "$VENV"
+  fi
 fi
 REQ_STAMP="$VENV/.requirements.sha"
 REQ_HASH="$(cat "$BACKEND/requirements.txt" "$BACKEND/requirements-dev.txt" | shasum | cut -d' ' -f1)"
-if [ ! -f "$REQ_STAMP" ] || [ "$(cat "$REQ_STAMP")" != "$REQ_HASH" ]; then
+# Reinstall when requirements changed OR the packages are missing (don't trust the stamp alone).
+if [ ! -f "$REQ_STAMP" ] || [ "$(cat "$REQ_STAMP")" != "$REQ_HASH" ] \
+   || ! "$VENV/bin/python" -c "import fastapi, uvicorn, sqlalchemy, pydantic_settings, jwt, bcrypt, requests, pytest" >/dev/null 2>&1; then
   say "Installing dependencies"
   "$VENV/bin/python" -m pip install -q --upgrade pip
   "$VENV/bin/python" -m pip install -q -r "$BACKEND/requirements-dev.txt"
