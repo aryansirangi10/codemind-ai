@@ -1,119 +1,89 @@
-# CodeMind AI — Technical Interview Preparation Guide
-## How to Explain CodeMind AI to Tech Leads & Interviewers
+# CodeMind AI: Interview Preparation Guide
+
+How to explain CodeMind AI to interviewers and tech leads. Every claim below is true of the current code, so you can open the file and show it.
 
 ---
 
-## 1. The 30-Second Elevator Pitch
+## 1. The 30-second pitch
 
-> *"CodeMind AI is an Enterprise AI Engineering Intelligence Platform that automates code reviews, security audits, and vulnerability remediation. Unlike basic LLM wrappers, CodeMind AI uses a layered Clean Architecture backend with custom Python AST static analyzers, OWASP security scanners, and a multi-agent consensus supervisor to detect vulnerabilities like SQL Injection (CWE-89) and hardcoded secrets (CWE-798), generating automated diff patches in real time."*
-
----
-
-## 2. The 2-Minute Architectural Deep Dive
-
-When the interviewer asks: **"Walk me through the architecture of your project."**
-
-### A. Frontend Layer (Vanilla ES Modules SPA)
-* **Zero Build Overhead**: Built with Native ES Modules (no Babel/Webpack compilation delay).
-* **Layered Design System**: Custom visual tokens featuring a multi-layered surface palette (`#111315` app base, `#17191E` sidebar, `#181A1F` workspace, `#20242B` glass panels) with Apple + Linear aesthetics.
-* **Component Architecture**: Lightweight client-side hash router (`router.js`), reactive state stores (`userState`, `repoState`, `uiState`), and a Pub/Sub `eventBus`.
-* **Editor & Analytics**: Integrated Microsoft Monaco Diff Editor for side-by-side patch previews and SVG vector charts for Datadog-style metrics.
-
-### B. Backend Layer (Clean Architecture / Domain-Driven Design)
-* **Domain Layer (`app/domain/`)**: Pure business logic, SQLAlchemy entities (`User`, `Organization`, `Project`, `Finding`, `AuditLog`), and plugin analyzer interfaces.
-* **Application Layer (`app/application/`)**: Single-action Use Cases (`CreateReviewUseCase`) and multi-step pipeline workflows (`ReviewPipeline`).
-* **Infrastructure Layer (`app/infrastructure/`)**: Dependency Injection Container (`app/core/container.py`), structured logging, metrics, and database access repositories (`UserRepository`, `ReviewRepository`).
-* **API Layer (`app/api/`)**: Thin FastAPI controllers that validate request DTOs and delegate execution to Application Use Cases.
+> "CodeMind AI is a code review tool that finds security, reliability and performance problems in milliseconds and hands you a fix you can paste. The core is a deterministic engine: a Python AST analyzer plus pattern rules for 12 other languages, 38 rules mapped to CWE and OWASP. For SQL injection it doesn't just flag the line. It rewrites the query into a parameterized one from the syntax tree. An optional LLM pass adds logic-level findings, but the static results never depend on it. It's FastAPI with a dependency-free JavaScript frontend, and it has 35 tests, including cross-user data isolation."
 
 ---
 
-## 3. Resume Bullet Points to Include
+## 2. Two-minute architecture walkthrough
+
+**"Walk me through the architecture."**
+
+1. **One process, one port.** FastAPI serves the JSON API under `/api/v1` and the static single-page app at `/`. No CORS setup, no port mismatches, and the whole thing starts with `./run.sh`.
+2. **Analysis engine (`backend/app/analysis/`).** `rules.py` is the catalog. Each rule has an id, category, default severity, CWE, OWASP, description and remediation. `python_rules.py` is an `ast.NodeVisitor`; `pattern_rules.py` handles everything else with line rules and a brace-aware scanner; `scoring.py` turns findings into scores.
+3. **Review service.** It validates limits, runs the engine, optionally calls the LLM, merges results, rescores and persists everything (files, findings, stats) in one transaction.
+4. **Optional AI layer (`services/llm.py`).** One provider-agnostic call (OpenAI-compatible, OpenRouter or Gemini). The output is schema-validated, and any failure is recorded and falls back to static results.
+5. **Frontend.** Native ES modules with no build step: a hash router with auth guards, an API client with timeouts and global 401 handling, and a custom code editor (a textarea over a highlighted `<pre>`) with gutter markers for findings.
+
+---
+
+## 3. Resume bullet points
 
 ```markdown
-- Designed and implemented a Clean Architecture (DDD) AI Engineering Platform using Python, FastAPI, and Vanilla ES Modules, decoupling core business logic from framework layers.
-- Engineered a Plugin-Based Static Analysis Engine using Python AST parsing to detect OWASP Top 10 vulnerabilities (CWE-89, CWE-798, CWE-397) and generate automated diff patches.
-- Built a Multi-Agent Consensus Supervision Pipeline orchestrating specialized AI models (Security, Quality, Supervisor) to synthesize static findings with semantic context.
-- Developed a high-performance ES Modules SPA with Microsoft Monaco Diff Editor integration, reactive state management, and real-time Datadog-style SVG analytics.
+- Built CodeMind AI, a code review platform (Python, FastAPI, SQLAlchemy, vanilla JS) that detects 38 classes of
+  security, reliability and performance issues across 12+ languages and generates paste-ready fixes.
+- Implemented an AST-based Python analyzer with SQL taint tracking that auto-rewrites injectable queries into
+  parameterized form (sqlite3 / psycopg / node-postgres placeholders), with negative tests guarding false positives.
+- Designed an explainable scoring model (5 weighted categories, exponential diminishing penalties, severity gates)
+  and an optional LLM review layer with schema validation and graceful fallback.
+- Built a dependency-free ES-module SPA with a custom syntax-highlighting editor, SVG charts, command palette and
+  accessible motion design; 35 backend tests cover auth, rate limiting and cross-tenant isolation.
 ```
 
 ---
 
-## 4. Top 10 Expected Interview Questions & Winning Answers
+## 4. Likely questions and strong answers
+
+### Q1. "How do you avoid false positives?"
+> "The Python checks run on the syntax tree, not on text. For SQL injection I only flag `execute()`-style calls whose first argument is an f-string, a `+` concatenation, `%` formatting, `.format()`, or a variable that was assigned one of those earlier. A parameterized query with a literal string never matches. I also wrote negative tests: parameterized SQL, `innerHTML` assigned a literal, and names like `PASSWORD_FIELD` or `TOKEN_URL` must not be flagged."
+*Show:* `backend/tests/test_analysis.py`, `_is_dynamic_sql` in `python_rules.py`.
+
+### Q2. "How does the auto-fix for SQL injection work?"
+> "`_parameterize()` flattens the concatenation or f-string into parts. Literal parts are kept, with the quote that wrapped each value stripped; each expression becomes a placeholder and is collected into a params tuple. The placeholder style depends on the driver: `?` if `sqlite3` is imported, `%s` otherwise, `$1, $2` for JavaScript. If the SQL was built in a variable first, the taint map stores the original expression, so I can still generate the fix at the `execute()` call."
+
+### Q3. "Explain the scoring."
+> "Each category starts at 100 and decays exponentially with the sum of severity weights: `100·exp(−penalty/45)`. That gives diminishing returns, so the score never goes negative and ten low issues don't equal a critical one. Penalties are scaled by the square root of code size so large files aren't punished just for being large. The overall score is weighted (security 35%, reliability 25%…), and there are gates: any critical caps it at 45, an F. That's a product decision: code with an injection hole shouldn't pass however clean the rest is. Every gate writes a human-readable note."
+
+### Q4. "How do you use the LLM without trusting it blindly?"
+> "It's strictly additive. The prompt includes numbered code lines so the model cites real lines, plus the static findings so it doesn't repeat them. I parse JSON defensively, map category aliases, validate severities, clamp line numbers into the file and drop malformed items. AI findings are tagged `source: ai` with medium confidence. If the provider times out or errors, the review still succeeds and records `ai_error`. The tests mock the provider to cover both paths."
+
+### Q5. "How is user data isolated?"
+> "Every query goes through `Project.owner_id == current_user.id`. I have a test where a second user tries to read, download a report for, triage, delete, or review into another user's project, and every one returns 404, not 403, so resource existence doesn't leak. JWTs are HS256 with a type claim, passwords are bcrypt, and login is rate limited per IP. The previous version had a hardcoded demo token that bypassed auth; removing it was the first fix, and there's a regression test for it."
+
+### Q6. "Why vanilla JS instead of React?"
+> "The UI is a set of independent pages with little shared state, so a framework would mostly add a build step. I kept it disciplined instead: a hash router with teardown hooks so pages clean up listeners and animation loops, one `api.js` with timeouts and 401 handling, and an `esc()` helper that every API value goes through before `innerHTML`, so there's no XSS from code snippets. If the app grew collaborative real-time features, I'd move to a component framework."
+
+### Q7. "How does the code editor work?"
+> "It's a native `<textarea>` with transparent text layered exactly over a syntax-highlighted `<pre>`. Using the real textarea means undo, IME, selection and screen readers all work for free. Highlighting runs one tokenizer pass per animation frame. The gutter shows severity markers, and findings render as colored line bands. Clicking a finding scrolls to and flashes the line. I compute caret visibility myself because the textarea is sized to its content."
+
+### Q8. "How would you scale it to 100k reviews a day?"
+> "Static analysis is CPU-bound but fast (milliseconds per file), so first move review execution into a worker queue (e.g. arq or Celery) and return a review id immediately, with the UI polling or listening on SSE. Use PostgreSQL with connection pooling; the compose file already runs Postgres. Cache results by content hash, because unchanged files don't need re-analysis. Rate-limit and budget the LLM layer separately, since it dominates cost and latency."
+
+### Q9. "What was the hardest problem?"
+> "Precision in the analyzers. A regex that flags `SELECT` plus `+` is easy, but it's wrong too often, and developers stop trusting a tool after a few false positives. Moving Python to AST analysis with taint tracking, then writing negative tests for each rule, is what made the results trustworthy. A close second was regex backtracking: my XSS rule flagged `innerHTML = "<b>static</b>"` because `\s*` backtracked around a negative lookahead. A test caught it."
+
+### Q10. "What would you do differently?"
+> "The first version had a layered DDD structure that the routes never actually used, plus mock 'AI' text when no key was configured. I rebuilt it around what the product needs: a precise engine, honest labeling of what is static and what is AI, and tests. Next I'd add Alembic for destructive migrations, GitHub PR integration, and per-rule suppression comments."
 
 ---
 
-### Q1: "Why did you choose Clean Architecture instead of a typical FastAPI app layout?"
-**Winning Answer**:
-> *"Standard FastAPI projects often collapse business logic into route handlers or mega-service files. By enforcing Clean Architecture (Domain, Application, Infrastructure, API), our core business logic—such as AST static linters, scoring algorithms, and security policies—is 100% framework-agnostic. This makes unit testing effortless, allows us to swap SQLite for PostgreSQL or FastAPI for another engine without touching domain rules, and ensures long-term maintainability."*
+## 5. Cheat sheet
 
----
-
-### Q2: "How does your static analyzer plugin system work?"
-**Winning Answer**:
-> *"We designed an extensible `BaseAnalyzer` interface and an `AnalyzerRegistry` decorator pattern (`@AnalyzerRegistry.register`). When a review is triggered, `AnalyzerRegistry.run_all()` discovers and executes all registered analyzers—such as our `PythonASTAnalyzer` and `OWASPSecurityAnalyzer`—in parallel, returning standardized `FindingResult` objects with CWE classifications, line numbers, and patch suggestions."*
-
----
-
-### Q3: "How do you prevent AI hallucinations or false positives during code reviews?"
-**Winning Answer**:
-> *"We use a hybrid deterministic-AI approach. We don't rely on LLMs alone. Deterministic AST static analysis first flags exact syntax pattern violations (e.g., raw string concatenation inside `cursor.execute`). The AI Supervisor Agent then evaluates these deterministic findings alongside local RAG documentation context to validate severity and synthesize clean patch suggestions."*
-
----
-
-### Q4: "How does Dependency Injection work in your backend?"
-**Winning Answer**:
-> *"We built a lightweight `Container` class (`app/core/container.py`) that instantiates database repositories (`UserRepository`, `ReviewRepository`), wires pipeline workflows, and injects them into FastAPI route controllers using a FastAPI dependency helper (`get_container_dep`). This ensures single database session scopes per HTTP request and prevents tight coupling."*
-
----
-
-### Q5: "Why did you use Vanilla ES Modules instead of React or Next.js for the frontend?"
-**Winning Answer**:
-> *"We wanted to demonstrate deep mastery of core browser APIs, JavaScript performance, and CSS layout architecture without relying on framework abstractions or heavy bundle tools. By creating a custom Pub/Sub `eventBus`, reactive state objects, and a hash SPA router, we achieved instantaneous initial page loads and 60 FPS UI transitions with zero build step."*
-
----
-
-### Q6: "How does multi-tenancy and workspace security work?"
-**Winning Answer**:
-> *"We implemented an `Organization` and `OrganizationMember` domain model supporting workspace isolation with role-based authorization (Owner, Admin, Member). All API endpoints require Bearer JWT authentication, and critical security actions automatically write immutable events to the `AuditLog` entity for compliance tracking."*
-
----
-
-### Q7: "How is the Monaco Diff Editor integrated into the frontend?"
-**Winning Answer**:
-> *"In `reviewPanel.js`, we dynamically lazy-load the Microsoft Monaco Editor AMD loader script. Upon loading, we create a `monaco.editor.createDiffEditor` instance, feeding it two text models: the original source code and the AI-suggested patch. We also attached an 'Apply Patch' event listener that updates the working code state with a single click."*
-
----
-
-### Q8: "How do you handle error logging and system observability?"
-**Winning Answer**:
-> *"In `app/infrastructure/observability/`, we built structured stream logging with timestamp formatting, custom execution duration metrics collection (`metrics.py`), and a dedicated `/api/v1/health` endpoint that checks database connectivity and system status."*
-
----
-
-### Q9: "How would you scale this system to handle 100k repository reviews per day in production?"
-**Winning Answer**:
-> *"Three steps:*
-> 1. **Asynchronous Background Job Queues**: Offload `ReviewPipeline` execution from FastAPI HTTP worker threads to Celery worker clusters with Redis/RabbitMQ message brokers.
-> 2. **Database Scaling**: Migrate SQLite to PostgreSQL with PgBouncer connection pooling and read replicas for audit querying.
-> 3. **Caching Layer**: Cache AST parse trees and AI vector embeddings in Redis to avoid re-analyzing unchanged files."*
-
----
-
-### Q10: "What was the hardest technical challenge you solved in this project?"
-**Winning Answer**:
-> *"Designing the auto-discovery plugin registry while avoiding circular dependency issues during SQLAlchemy model mapper initialization. We resolved this by ensuring all domain entities (`User`, `Organization`, `Project`, `Review`, `ChatMessage`) register with `Base.metadata` during startup, allowing the Dependency Injection container and analyzer registry to execute cleanly."*
-
----
-
-## 5. Cheat Sheet Quick Reference
-
-| Concept | Technologies / Patterns Used | Key File Reference |
-| :--- | :--- | :--- |
-| **Backend Architecture** | Clean Architecture (Domain, Application, Infra, API) | [app/core/container.py](file:///Users/arya/gitdemo/codemind-ai/backend/app/core/container.py) |
-| **Static Analyzers** | Python AST, OWASP, Decorator Auto-Registration | [registry.py](file:///Users/arya/gitdemo/codemind-ai/backend/app/domain/analyzers/registry.py) |
-| **Workflow Pipeline** | Multi-Agent Consensus, Review Execution | [review_pipeline.py](file:///Users/arya/gitdemo/codemind-ai/backend/app/application/workflows/review_pipeline.py) |
-| **Dependency Injection** | FastAPI `Depends()`, Container Provider | [deps.py](file:///Users/arya/gitdemo/codemind-ai/backend/app/api/deps.py) |
-| **Frontend Architecture** | Native ES Modules SPA, Hash Router, Event Bus | [app.js](file:///Users/arya/gitdemo/codemind-ai/frontend/js/app.js) |
-| **Design System** | Layered Surfaces (`#111315` / `#181A1F` / `#20242B`) | [tokens.css](file:///Users/arya/gitdemo/codemind-ai/frontend/css/tokens.css) |
-| **Code Editor Diff** | Microsoft Monaco Editor CDN Lazy Loader | [reviewPanel.js](file:///Users/arya/gitdemo/codemind-ai/frontend/js/views/repository/reviewPanel.js) |
-| **Automated Testing** | 3 Security & Quality Sample Test Cases | [run_sample_test_cases.py](file:///Users/arya/gitdemo/codemind-ai/backend/tests/run_sample_test_cases.py) |
+| Concept | Where to point |
+| :--- | :--- |
+| Rule catalog (CWE/OWASP) | `backend/app/analysis/rules.py` |
+| Python AST analyzer + SQL auto-fix | `backend/app/analysis/python_rules.py` (`_parameterize`, `_check_sql_call`) |
+| Multi-language rules, JS fix | `backend/app/analysis/pattern_rules.py` (`_js_parameterize`) |
+| Scoring model | `backend/app/analysis/scoring.py` |
+| AI layer + validation | `backend/app/services/llm.py` |
+| Review orchestration | `backend/app/services/review_service.py` |
+| Auth, JWT, rate limiting | `backend/app/security.py`, `backend/app/deps.py` |
+| Tests (35) | `backend/tests/` |
+| Editor | `frontend/js/ui/editor.js` |
+| Router / API client | `frontend/js/router.js`, `frontend/js/api.js` |
+| Architecture write-up | `docs/ARCHITECTURE.md` |

@@ -1,43 +1,44 @@
-version: "3.8"
-
+# Production-style stack: CodeMind (API + UI on one port) + PostgreSQL.
+#   SECRET_KEY=$(python3 -c "import secrets; print(secrets.token_urlsafe(48))") docker compose up --build
+# Then open http://localhost:8123
 services:
-  # FastAPI web application
   web:
     build:
-      context: ./backend
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: backend/Dockerfile
     ports:
       - "8123:8000"
     environment:
-      - DATABASE_URL=postgresql://postgres:postgres@db:5432/codemind
-      - SECRET_KEY=prod-ready-secure-key-codemind-9876
-    env_file:
-      - ./backend/.env
-    depends_on:
-      - db
-      - redis
+      DATABASE_URL: postgresql://codemind:codemind@db:5432/codemind
+      SECRET_KEY: ${SECRET_KEY:-}            # empty = generate one and keep it in the data volume
+      ENVIRONMENT: production
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-true}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      AI_MODEL: ${AI_MODEL:-}
     volumes:
-      - ./backend:/workspace
+      - appdata:/app/backend/data
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
 
-  # PostgreSQL database
   db:
-    image: postgres:15-alpine
-    restart: always
-    ports:
-      - "5432:5432"
+    image: postgres:16-alpine
     environment:
-      - POSTGRES_USER=postgres
-      - POSTGRES_PASSWORD=postgres
-      - POSTGRES_DB=codemind
+      POSTGRES_USER: codemind
+      POSTGRES_PASSWORD: codemind
+      POSTGRES_DB: codemind
     volumes:
       - pgdata:/var/lib/postgresql/data
-
-  # Redis cache server
-  redis:
-    image: redis:7-alpine
-    restart: always
-    ports:
-      - "6379:6379"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U codemind -d codemind"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
 
 volumes:
   pgdata:
+  appdata:

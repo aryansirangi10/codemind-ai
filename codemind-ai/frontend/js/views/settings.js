@@ -1,74 +1,98 @@
-/* --- GLOBAL ORGANIZATIONAL SETTINGS --- */
+import { API_BASE, api } from "../api.js";
+import { cache, prefs, session } from "../store.js";
+import { $, esc, fmtDate, on } from "../ui/dom.js";
+import { icon } from "../ui/icons.js";
+import { toast, toastError } from "../ui/overlay.js";
+import { pageHeader, signOut } from "./shell.js";
 
-import { eventBus } from '../utils/eventBus.js';
-import { themeManager } from '../theme.js';
-import { FeatureFlags } from '../constants.js';
+export async function renderSettings(page) {
+  const user = session.user || {};
+  page.innerHTML = `<div class="page page-enter"></div>`;
+  const wrap = $(".page", page);
+  wrap.appendChild(pageHeader({ title: "Settings", sub: "Your profile, appearance and engine configuration." }));
+  wrap.insertAdjacentHTML("beforeend", `
+    <div class="settings-grid">
+      <div class="col gap-16">
+        <section class="card">
+          <div class="card-head"><h2>Profile</h2></div>
+          <form class="card-body" data-profile>
+            <div class="field"><label for="s-name">Display name</label><input id="s-name" class="input" maxlength="120" value="${esc(user.full_name || "")}" placeholder="Your name"></div>
+            <div class="field"><label for="s-email">Email</label><input id="s-email" class="input" value="${esc(user.email || "")}" disabled></div>
+            <div><button class="btn btn-primary btn-sm" type="submit">Save profile</button></div>
+          </form>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>Change password</h2></div>
+          <form class="card-body" data-password>
+            <div class="field"><label for="s-cur">Current password</label><input id="s-cur" class="input" type="password" autocomplete="current-password"></div>
+            <div class="field"><label for="s-new">New password</label><input id="s-new" class="input" type="password" autocomplete="new-password" minlength="8" placeholder="At least 8 characters"></div>
+            <div><button class="btn btn-sm" type="submit">Update password</button></div>
+          </form>
+        </section>
+      </div>
+      <div class="col gap-16">
+        <section class="card">
+          <div class="card-head"><h2>Appearance</h2></div>
+          <div class="card-body">
+            <div class="field"><span class="label">Theme</span>
+              <div class="segmented" data-theme-seg>${[["system", "monitor", "System"], ["dark", "moon", "Dark"], ["light", "sun", "Light"]].map(([v, ic, l]) => `<button data-theme="${v}" class="${prefs.theme === v ? "active" : ""}">${icon(ic)}${l}</button>`).join("")}</div></div>
+            <div class="field"><span class="label">Motion</span>
+              <div class="segmented" data-motion-seg>${[["system", "System"], ["full", "Full"], ["reduced", "Reduced"]].map(([v, l]) => `<button data-motion="${v}" class="${prefs.motion === v ? "active" : ""}">${l}</button>`).join("")}</div>
+              <span class="hint">Reduced turns off scan beams, count-ups and page transitions.</span></div>
+          </div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>Review engine</h2></div>
+          <div class="card-body" data-engine><div class="skeleton" style="height:120px"></div></div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>Session</h2></div>
+          <div class="card-body">
+            <div class="kv"><span>Signed in as</span><span>${esc(user.email || "")}</span></div>
+            <div class="kv"><span>Member since</span><span>${esc(fmtDate(user.created_at, { dateStyle: "medium" }) || "–")}</span></div>
+            <div><button class="btn btn-danger btn-sm" data-signout>${icon("logout")}Sign out</button></div>
+          </div>
+        </section>
+      </div>
+    </div>`);
 
-export const settingsView = {
-    render() {
-        const container = document.getElementById("console-view-settings");
-        if (!container) return;
+  on(wrap, "click", "[data-theme]", (e, b) => { prefs.theme = b.dataset.theme; wrap.querySelectorAll("[data-theme]").forEach((x) => x.classList.toggle("active", x === b)); });
+  on(wrap, "click", "[data-motion]", (e, b) => { prefs.motion = b.dataset.motion; wrap.querySelectorAll("[data-motion]").forEach((x) => x.classList.toggle("active", x === b)); });
+  $("[data-signout]", wrap).addEventListener("click", signOut);
 
-        container.innerHTML = `
-            <div class="workspace-scroll-pane text-left max-w-2xl">
-                <h2 class="text-2xl font-heading font-bold text-white mb-6">Global Console Settings</h2>
+  $("[data-profile]", wrap).addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = e.currentTarget.querySelector("button");
+    btn.classList.add("is-loading");
+    try {
+      const updated = await api.updateMe({ full_name: $("#s-name", wrap).value.trim() });
+      session.updateUser(updated);
+      toast("Profile saved", { type: "success", duration: 2000 });
+    } catch (err) { toastError(err); } finally { btn.classList.remove("is-loading"); }
+  });
+  $("[data-password]", wrap).addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const btn = form.querySelector("button");
+    const cur = $("#s-cur", wrap).value, next = $("#s-new", wrap).value;
+    if (next.length < 8) return toast("Password too short", { body: "Use at least 8 characters.", type: "error" });
+    btn.classList.add("is-loading");
+    try { await api.updateMe({ password: next, current_password: cur }); form.reset(); toast("Password updated", { type: "success" }); }
+    catch (err) { toastError(err); } finally { btn.classList.remove("is-loading"); }
+  });
 
-                <!-- Theme Toggler -->
-                <div class="glass-panel p-6 mb-8 flex flex-col gap-4">
-                    <h3 class="text-base font-heading font-bold text-white mb-2">Visual Style Settings</h3>
-                    <p class="text-xs text-muted">Switch UI themes dynamically between Matte Crimson and Cyber Purple.</p>
-                    <div class="flex gap-3">
-                        <button class="btn-premium btn-premium-primary text-xs h-9 px-4" id="btn-settings-toggle-theme">
-                            Toggle UI Theme Preset
-                        </button>
-                    </div>
-                </div>
-
-                <!-- API Keys -->
-                <div class="glass-panel p-6 mb-8 flex flex-col gap-4">
-                    <h3 class="text-base font-heading font-bold text-white mb-2">LLM Provider Keys</h3>
-                    <p class="text-xs text-muted">Submit secret keys to execute custom AI scans using private endpoints.</p>
-                    <div class="flex flex-col gap-1.5 mb-2">
-                        <label class="text-xs text-muted font-semibold">OpenAI API Key</label>
-                        <input type="password" value="sk-proj-xxxxxxxxxxxxxxxx" placeholder="sk-proj-..."
-                            class="w-full h-10 px-3 bg-[#0c0c0c] border border-white/5 rounded-md text-sm text-white focus:outline-none focus:border-[#FF3B30]/40 transition-colors">
-                    </div>
-                    <button class="btn-premium btn-premium-primary text-xs h-9 justify-center" id="btn-settings-save-keys">
-                        Save LLM Tokens
-                    </button>
-                </div>
-
-                <!-- Feature Flags info -->
-                <div class="glass-panel p-6">
-                    <h3 class="text-base font-heading font-bold text-white mb-4">Enterprise Feature Flags</h3>
-                    <div class="flex flex-col gap-3 font-code text-xs">
-                        <div class="flex items-center justify-between border-b border-white/5 pb-2.5">
-                            <span class="text-white">AI Chat Console</span>
-                            <span class="text-success font-bold">${FeatureFlags.AI_CHAT ? 'ENABLED' : 'DISABLED'}</span>
-                        </div>
-                        <div class="flex items-center justify-between border-b border-white/5 pb-2.5">
-                            <span class="text-white">Interactive API Playground</span>
-                            <span class="text-success font-bold">${FeatureFlags.API_PLAYGROUND ? 'ENABLED' : 'DISABLED'}</span>
-                        </div>
-                        <div class="flex items-center justify-between">
-                            <span class="text-white">SVG Analytics Plots</span>
-                            <span class="text-success font-bold">${FeatureFlags.ANALYTICS ? 'ENABLED' : 'DISABLED'}</span>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        `;
-
-        // Bind Theme button
-        document.getElementById("btn-settings-toggle-theme").addEventListener("click", () => {
-            themeManager.toggle();
-            eventBus.emit("toastAlert", { title: "Theme Preset Toggled", type: "info" });
-        });
-
-        // Save keys
-        document.getElementById("btn-settings-save-keys").addEventListener("click", () => {
-            eventBus.emit("toastAlert", { title: "Tokens Saved", desc: "OpenAI keys cached in local session.", type: "success" });
-        });
-    }
-};
-export default settingsView;
+  const engine = $("[data-engine]", wrap);
+  try {
+    const h = cache.health = await api.health();
+    const rules = cache.rules ||= await api.rules();
+    engine.innerHTML = `
+      <div class="kv"><span>Server</span><span class="row gap-6"><span class="live-dot"></span>${esc(h.status)} · v${esc(h.version)}</span></div>
+      <div class="kv"><span>Database</span><span>${esc(h.database)}</span></div>
+      <div class="kv"><span>Static rules</span><span>${rules.rules.length}</span></div>
+      <div class="kv"><span>AI reviewer</span><span>${h.ai.enabled ? `<span class="badge badge-good">${icon("check")}${esc(h.ai.provider)}</span> <span class="mono small">${esc(h.ai.model)}</span>` : `<span class="badge">Not configured</span>`}</span></div>
+      <div class="kv"><span>API</span><span class="mono small">${esc(API_BASE)}</span></div>
+      ${h.ai.enabled ? "" : `<div class="ai-note">${icon("info")}<div class="small">To enable AI reviews, set one of <code>OPENAI_API_KEY</code>, <code>OPENROUTER_API_KEY</code> or <code>GEMINI_API_KEY</code> in <code>backend/.env</code> and restart the server. Optionally set <code>AI_MODEL</code>.</div></div>`}`;
+  } catch (err) {
+    engine.innerHTML = `<div class="ai-note warn-note">${icon("alert")}<div>Can't reach the server: ${esc(err.message)}</div></div>`;
+  }
+}

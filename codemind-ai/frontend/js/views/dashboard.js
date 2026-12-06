@@ -1,271 +1,146 @@
-/* --- DASHBOARD VIEW TEMPLATE --- */
+import { api } from "../api.js";
+import { session } from "../store.js";
+import { $, el, esc, fmtNum, langLabel, plural, scoreColorVar, spotlight, timeAgo } from "../ui/dom.js";
+import { hbars, trendChart } from "../ui/charts.js";
+import { CATEGORY_ICON, icon } from "../ui/icons.js";
+import { countUp } from "../ui/motion.js";
+import { toastError } from "../ui/overlay.js";
+import { meters, scoreRing } from "../ui/results.js";
 
-import { uiState } from '../state/uiState.js';
-import { repoState } from '../state/repoState.js';
-import { userState } from '../state/userState.js';
-import { repositoryService } from '../services/repositoryService.js';
-import { eventBus } from '../utils/eventBus.js';
+function greeting() {
+  const h = new Date().getHours();
+  return h < 5 ? "Working late" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+}
 
-export const dashboardView = {
-    async render() {
-        const container = document.getElementById("console-view-dashboard");
-        if (!container) return;
+export async function renderDashboard(page) {
+  const name = session.user?.full_name?.split(" ")[0];
+  page.innerHTML = `
+    <div class="page page-enter">
+      <div class="page-head">
+        <div><h1 class="hello">${greeting()}${name ? `, ${esc(name)}` : ""}.</h1><p class="muted" data-sub>Loading your code health…</p></div>
+        <div class="row-wrap"><a class="btn" href="#/reviews">${icon("history")}All reviews</a><a class="btn btn-primary" href="#/studio">${icon("play")}Run a review</a></div>
+      </div>
+      <div data-body>${skeleton()}</div>
+    </div>`;
+  spotlight(page);
+  let data;
+  try {
+    data = await api.overview();
+  } catch (err) {
+    $("[data-body]", page).innerHTML = `<div class="card empty">${icon("alert")}<h3>Couldn't load the dashboard</h3><p>${esc(err.message)}</p><button class="btn" onclick="location.reload()">Retry</button></div>`;
+    toastError(err);
+    return;
+  }
+  const t = data.totals;
+  const sub = $("[data-sub]", page);
+  if (!t.reviews) {
+    sub.textContent = "Let's run your first review.";
+    $("[data-body]", page).replaceChildren(welcome());
+    return;
+  }
+  sub.innerHTML = t.critical_open
+    ? `You have <b style="color:var(--sev-critical)">${plural(t.critical_open, "critical issue")}</b> open. Start there.`
+    : `No critical issues open. Average health is <b>${t.avg_score}</b>.`;
 
-        // Fetch repositories
-        const repos = await repositoryService.loadProjects();
-        const userName = userState.currentUser ? userState.currentUser.name || "Auditor" : "Developer";
-        const avgHealth = repos.length > 0 
-            ? Math.round(repos.reduce((acc, r) => acc + (r.score || 85), 0) / repos.length) 
-            : 88;
+  const body = el(`<div>
+      <div class="kpis stagger">
+        ${kpi("gauge", "Average health", `<span data-count="${t.avg_score}">0</span><small>/100</small>`, t.score_delta == null ? "Across all reviews" : deltaHtml(t.score_delta, "vs previous 5"), "Mean overall score across every review.")}
+        ${kpi("history", "Reviews", `<span data-count="${t.reviews}">0</span>`, `${plural(t.projects, "project")} · ${fmtNum(t.lines_analyzed)} lines`, "Total reviews you have run.")}
+        ${kpi("target", "Open findings", `<span data-count="${t.open_findings}">0</span>`, `${t.resolved_findings} resolved`, "Findings not yet resolved or ignored.")}
+        ${kpi("alert", "Critical open", `<span data-count="${t.critical_open}" style="color:${t.critical_open ? "var(--sev-critical)" : "inherit"}">0</span>`, t.critical_open ? "Fix before shipping" : "All clear", "Critical findings block a passing grade.")}
+      </div>
+      <div class="dash-grid">
+        <section class="card card-glow">
+          <div class="card-head"><div><h2>Health score over time</h2><div class="sub">Last ${plural(data.trend.length, "review")}. Hover or use arrow keys to inspect, click to open.</div></div></div>
+          <div class="card-body" data-trend></div>
+        </section>
+        <section class="card card-glow">
+          <div class="card-head"><div><h2>Open findings by severity</h2><div class="sub">${plural(t.open_findings, "open finding")}</div></div></div>
+          <div class="card-body" data-sev></div>
+        </section>
+      </div>
+      <div class="dash-grid">
+        <section class="card">
+          <div class="card-head"><h2>Recent reviews</h2><a class="btn btn-ghost btn-xs" href="#/reviews">View all ${icon("arrowRight")}</a></div>
+          <div class="list mt-8" data-recent></div>
+        </section>
+        <div class="col gap-16">
+          <section class="card card-glow">
+            <div class="card-head"><div><h2>Category health</h2><div class="sub">Average score per category</div></div></div>
+            <div class="card-body" data-cats></div>
+          </section>
+          <section class="card">
+            <div class="card-head"><div><h2>Recurring issues</h2><div class="sub">Most frequent open rules</div></div><a class="btn btn-ghost btn-xs" href="#/rules">Catalog</a></div>
+            <div class="list mt-8" data-rules></div>
+          </section>
+        </div>
+      </div>
+    </div>`);
+  $("[data-body]", page).replaceChildren(body);
+  body.querySelectorAll("[data-count]").forEach((n) => countUp(n, Number(n.dataset.count)));
 
-        container.innerHTML = `
-            <div class="workspace-scroll-pane text-left">
-                <!-- Welcome Banner -->
-                <div class="flex items-center justify-between mb-8 flex-wrap gap-4">
-                    <div>
-                        <h2 class="text-3xl font-heading font-bold text-white mb-1">Welcome back, ${userName}</h2>
-                        <p class="text-sm text-muted">Here is the executive health summary for the ${repoState.activeOrg.name} organization.</p>
-                    </div>
-                    <div class="flex items-center gap-3">
-                        <button class="btn-premium btn-premium-primary text-xs h-9 px-4 font-bold flex items-center gap-2 shadow-lg shadow-[#FF5A4F]/20" id="btn-quick-code-review">
-                            <span>⚡</span>
-                            <span>Open Code Review Studio</span>
-                        </button>
-                        <div class="badge-premium badge-premium-success">Org License Valid</div>
-                    </div>
-                </div>
+  $("[data-trend]", body).appendChild(trendChart(data.trend));
+  $("[data-sev]", body).appendChild(hbars(["critical", "high", "medium", "low", "info"].map((s) => ({
+    label: s, value: data.by_severity[s], color: `var(--sev-${s})`, tip: `${data.by_severity[s]} open ${s} finding${data.by_severity[s] === 1 ? "" : "s"}`,
+  }))));
+  const cats = $("[data-cats]", body);
+  cats.appendChild(meters(data.category_scores));
 
-                <!-- Executive Health Grid -->
-                <div class="grid grid-cols-2 md:grid-cols-5 gap-6 mb-8">
-                    <div class="glass-panel p-4 flex flex-col justify-between">
-                        <span class="text-xs text-muted font-medium mb-2 block">Organization Health</span>
-                        <div class="flex items-baseline gap-2">
-                            <span class="text-3xl font-heading font-bold text-white">${avgHealth}%</span>
-                            <span class="text-xs text-success font-semibold">▲ Active</span>
-                        </div>
-                    </div>
-                    <div class="glass-panel p-4 flex flex-col justify-between">
-                        <span class="text-xs text-muted font-medium mb-2 block">Repositories</span>
-                        <div class="text-3xl font-heading font-bold text-white">${repos.length}</div>
-                    </div>
-                    <div class="glass-panel p-4 flex flex-col justify-between border-[#6C5CE7]/30">
-                        <span class="text-xs text-muted font-medium mb-2 block">Running Reviews</span>
-                        <div class="text-3xl font-heading font-bold text-gradient-purple animate-pulse">3</div>
-                    </div>
-                    <div class="glass-panel p-4 flex flex-col justify-between border-[#FF3B30]/30">
-                        <span class="text-xs text-muted font-medium mb-2 block">Critical Issues</span>
-                        <div class="text-3xl font-heading font-bold text-[#FF3B30]">5</div>
-                    </div>
-                    <div class="glass-panel p-4 flex flex-col justify-between">
-                        <span class="text-xs text-muted font-medium mb-2 block">Review Queue</span>
-                        <div class="text-3xl font-heading font-bold text-white">7</div>
-                    </div>
-                </div>
+  $("[data-recent]", body).innerHTML = data.recent.map((r) => `
+    <a class="list-row" href="#/reviews/${r.id}">
+      <span class="grade grade-${r.scores.grade}">${r.scores.grade}</span>
+      <span class="grow"><span class="review-row-title truncate" style="display:block">${esc(r.title)}</span>
+        <span class="tiny muted">${esc(r.project_name || "")} · ${langLabel(r.language)} · ${timeAgo(r.created_at)}</span></span>
+      ${sevStrip(r.finding_counts)}
+      <span class="tabular" style="font-weight:650;color:${scoreColorVar(r.scores.overall)}">${r.scores.overall}</span>
+    </a>`).join("");
 
-                <!-- Main Layout splits -->
-                <div class="grid grid-cols-1 lg:grid-cols-3 gap-8 mb-8">
-                    <!-- Left: Repositories Checklist -->
-                    <div class="lg:col-span-2 flex flex-col gap-6">
-                        <div class="glass-panel p-6">
-                            <div class="flex items-center justify-between mb-6">
-                                <h3 class="text-lg font-heading font-bold text-white">Repositories</h3>
-                                <button id="btn-dashboard-new-repo" class="btn-premium btn-premium-primary text-xs h-8">Import Repo</button>
-                            </div>
-                            <div class="flex flex-col gap-3" id="dashboard-repos-list">
-                                <!-- Loaded Repositories dynamically -->
-                            </div>
-                        </div>
+  const rules = $("[data-rules]", body);
+  rules.innerHTML = data.top_rules.length ? data.top_rules.map((r) => `
+    <a class="rule-row" href="#/rules?q=${encodeURIComponent(r.rule_id)}" data-tip="${esc(r.title)}: ${r.count} open">
+      <span class="badge sev sev-${esc(r.severity)}">${esc(r.severity)}</span>
+      <span class="grow truncate"><b style="font-weight:560">${esc(r.title)}</b> <span class="tiny muted mono">${esc(r.rule_id)}</span></span>
+      <span class="rule-count">${r.count}</span>
+    </a>`).join("") : `<div class="empty" style="padding:24px">${icon("shieldCheck")}<p>No open findings. Nicely done.</p></div>`;
+}
 
-                        <!-- Actionable Analytics: Weekly reviews SVG Chart -->
-                        <div class="glass-panel p-6">
-                            <h3 class="text-lg font-heading font-bold text-white mb-4">Weekly Reviews Trend</h3>
-                            <div class="w-full h-48 flex items-center justify-center bg-black/40 rounded-lg p-4" id="dashboard-chart-reviews">
-                                <!-- SVG Line Chart -->
-                            </div>
-                        </div>
-                    </div>
+function kpi(ic, label, value, foot, tip) {
+  return `<div class="card kpi card-glow" data-tip="${esc(tip)}"><div class="kpi-top"><span>${label}</span><span class="kpi-ico">${icon(ic)}</span></div>
+    <div class="kpi-val">${value}</div><div class="kpi-foot">${foot}</div></div>`;
+}
 
-                    <!-- Right Column: Feeds & Alerts -->
-                    <div class="flex flex-col gap-6">
-                        <!-- Real-time Activity Ticker -->
-                        <div class="glass-panel p-6 border-l-2 border-[#FF3B30]/40 bg-[#161212]/20">
-                            <h3 class="text-base font-heading font-bold text-white mb-3 flex items-center gap-2">
-                                <span class="w-2 h-2 rounded-full bg-primary animate-ping"></span> Live Auditor Feed
-                            </h3>
-                            <div class="h-28 overflow-hidden relative">
-                                <div id="live-activity-feed-ticker" class="flex flex-col gap-3 font-code text-xs">
-                                    <!-- Dynamic Ticker logs -->
-                                </div>
-                            </div>
-                        </div>
+function deltaHtml(delta, suffix) {
+  if (!delta) return `<span class="delta">±0</span> ${suffix}`;
+  return `<span class="delta ${delta > 0 ? "up" : "down"}">${icon(delta > 0 ? "arrowUp" : "arrowDown")}${Math.abs(delta)}</span> ${suffix}`;
+}
 
-                        <!-- Security Alerts -->
-                        <div class="glass-panel p-6">
-                            <h3 class="text-base font-heading font-bold text-white mb-4">Critical Security Alerts</h3>
-                            <div class="flex flex-col gap-4 font-code text-xs">
-                                <div class="p-3 bg-[#FF3B30]/5 border border-[#FF3B30]/20 rounded-md flex justify-between items-center">
-                                    <div>
-                                        <div class="font-bold text-white mb-1">SQL Injection Vulnerability</div>
-                                        <div class="text-[10px] text-muted">auth.py:L2 (Backend API)</div>
-                                    </div>
-                                    <span class="badge-premium badge-premium-danger">Critical</span>
-                                </div>
-                                <div class="p-3 bg-[#F59E0B]/5 border border-[#F59E0B]/20 rounded-md flex justify-between items-center">
-                                    <div>
-                                        <div class="font-bold text-white mb-1">Raw password hashing bypass</div>
-                                        <div class="text-[10px] text-muted">security.py:L142 (Mobile Core)</div>
-                                    </div>
-                                    <span class="badge-premium badge-premium-warning">High</span>
-                                </div>
-                            </div>
-                        </div>
+export function sevStrip(counts) {
+  const parts = ["critical", "high", "medium"].filter((s) => counts[s]);
+  if (!parts.length) return `<span class="mini-sev hide-sm" data-tip="No critical, high or medium findings">${icon("check", "inline-ico")}</span>`;
+  return `<span class="sev-strip hide-sm">${parts.map((s) => `<span class="mini-sev" data-tip="${counts[s]} ${s}"><span class="dot" style="--c:var(--sev-${s})"></span>${counts[s]}</span>`).join("")}</span>`;
+}
 
-                        <!-- Calendar Heatmap -->
-                        <div class="glass-panel p-6">
-                            <h3 class="text-sm font-heading font-semibold text-muted uppercase tracking-wider mb-4">Audits Commit Heatmap</h3>
-                            <div id="dashboard-heatmap" class="flex justify-center"></div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        `;
+function welcome() {
+  const node = el(`
+    <div class="card welcome-hero">
+      <div style="position:relative;z-index:1">
+        <span class="eyebrow">${icon("sparkles")} Welcome to CodeMind</span>
+        <h2 class="display" style="font-size:30px;margin:14px 0 10px;letter-spacing:-0.03em">Your dashboard fills up as you review code.</h2>
+        <p class="muted" style="max-width:520px">Paste a file, drop a few, or start from a sample. You'll get a health grade, every issue with its fix, and a trend line that shows your progress.</p>
+        <div class="row-wrap mt-16">
+          <a class="btn btn-primary btn-lg" href="#/studio">${icon("play")}Open the Review Studio</a>
+          <a class="btn btn-lg" href="#/projects?new=1">${icon("folder")}Create a project</a>
+        </div>
+      </div>
+      <div class="col" style="position:relative;z-index:1;align-items:center" data-ring></div>
+    </div>`);
+  $("[data-ring]", node).appendChild(scoreRing(100, { size: 170, stroke: 12, label: "your next score?" }));
+  return node;
+}
 
-        this.renderReposList(repos);
-        this.renderWeeklyReviewsChart();
-        this.renderCalendarHeatmap();
-        this.startActivityTicker();
+function skeleton() {
+  return `<div class="kpis">${'<div class="card kpi"><div class="skeleton sk-line" style="width:40%"></div><div class="skeleton" style="height:34px;width:55%;margin-top:14px"></div><div class="skeleton sk-line" style="width:70%"></div></div>'.repeat(4)}</div>
+    <div class="dash-grid"><div class="card card-pad"><div class="skeleton" style="height:240px"></div></div><div class="card card-pad"><div class="skeleton" style="height:240px"></div></div></div>`;
+}
 
-        // Bind quick code review trigger
-        const quickReviewBtn = document.getElementById("btn-quick-code-review");
-        if (quickReviewBtn) {
-            quickReviewBtn.addEventListener("click", () => {
-                uiState.setConsoleView("codereview");
-            });
-        }
-
-        // Bind creation modal trigger
-        const newRepoBtn = document.getElementById("btn-dashboard-new-repo");
-        if (newRepoBtn) {
-            newRepoBtn.addEventListener("click", () => {
-                eventBus.emit("openNewProjectModal");
-            });
-        }
-    },
-
-    renderReposList(repos) {
-        const list = document.getElementById("dashboard-repos-list");
-        if (!list) return;
-
-        list.innerHTML = repos.map(r => {
-            let badgeClass = "badge-premium-success";
-            if (r.health === "Needs Review") badgeClass = "badge-premium-warning";
-            if (r.health === "Critical") badgeClass = "badge-premium-danger";
-            if (r.health === "Review Running") badgeClass = "badge-premium-accent animate-pulse";
-
-            return `
-                <div class="p-4 border border-white/5 bg-black/40 rounded-lg flex items-center justify-between hover:border-white/10 transition-colors cursor-pointer repo-checklist-item" data-repo-id="${r.id}">
-                    <div class="flex items-center gap-4">
-                        <div class="w-2.5 h-2.5 rounded-full ${r.health === 'Healthy' ? 'bg-success' : r.health === 'Critical' ? 'bg-danger' : 'bg-warning'}"></div>
-                        <div>
-                            <div class="font-heading font-bold text-white text-sm mb-1">${r.name}</div>
-                            <div class="text-xs text-muted flex items-center gap-3">
-                                <span>Stars: ${r.stars}</span>
-                                <span>Issues: ${r.issues}</span>
-                                <span>Language: ${r.language}</span>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="flex items-center gap-3">
-                        <span class="text-xs text-muted">Quality Score: <span class="font-bold text-white">${r.score}/100</span></span>
-                        <span class="badge-premium ${badgeClass}">${r.health}</span>
-                    </div>
-                </div>
-            `;
-        }).join('');
-
-        // Bind clicks on checklist items
-        document.querySelectorAll(".repo-checklist-item").forEach(item => {
-            item.addEventListener("click", () => {
-                const id = parseInt(item.getAttribute("data-repo-id"));
-                const repo = repos.find(r => r.id === id);
-                if (repo) {
-                    repoState.setProject(repo);
-                    uiState.setConsoleView("repository");
-                    uiState.setRepoSubView("overview");
-                }
-            });
-        });
-    },
-
-    renderWeeklyReviewsChart() {
-        const container = document.getElementById("dashboard-chart-reviews");
-        if (!container) return;
-
-        // Generating dynamic responsive SVG line chart
-        container.innerHTML = `
-            <svg viewBox="0 0 500 120" class="w-full h-full">
-                <defs>
-                    <linearGradient id="chartGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stop-color="var(--primary)" stop-opacity="0.3"/>
-                        <stop offset="100%" stop-color="var(--primary)" stop-opacity="0.0"/>
-                    </linearGradient>
-                </defs>
-                <path d="M 30,100 Q 100,50 180,80 T 320,40 T 470,20 L 470,100 Z" fill="url(#chartGrad)"/>
-                <path d="M 30,100 Q 100,50 180,80 T 320,40 T 470,20" fill="none" stroke="var(--primary)" stroke-width="2"/>
-                <circle cx="180" cy="80" r="4" fill="var(--secondary)"/>
-                <circle cx="320" cy="40" r="4" fill="var(--secondary)"/>
-                <circle cx="470" cy="20" r="4" fill="var(--secondary)"/>
-                <text x="30" y="115" fill="var(--muted)" font-size="8">Mon</text>
-                <text x="180" y="115" fill="var(--muted)" font-size="8">Wed</text>
-                <text x="320" y="115" fill="var(--muted)" font-size="8">Fri</text>
-                <text x="470" y="115" fill="var(--muted)" font-size="8">Sun</text>
-            </svg>
-        `;
-    },
-
-    renderCalendarHeatmap() {
-        const container = document.getElementById("dashboard-heatmap");
-        if (!container) return;
-
-        // Custom Calendar heat grids
-        let cells = "";
-        for (let i = 0; i < 48; i++) {
-            let opacity = "opacity-10";
-            if (i % 5 === 0) opacity = "opacity-30";
-            if (i % 7 === 0) opacity = "opacity-60";
-            if (i % 9 === 0) opacity = "opacity-90";
-            cells += `<div class="w-3.5 h-3.5 rounded-sm bg-[#FF3B30] ${opacity}"></div>`;
-        }
-
-        container.innerHTML = `
-            <div class="grid grid-cols-12 gap-1.5 w-fit">
-                ${cells}
-            </div>
-        `;
-    },
-
-    startActivityTicker() {
-        const ticker = document.getElementById("live-activity-feed-ticker");
-        if (!ticker) return;
-
-        const logs = [
-            "Review #242 completed on Backend API",
-            "Vulnerability scanner started on Mobile Core",
-            "Patch SQL parameterization applied to auth.py",
-            "Security alert dismissed inside config.py",
-            "AST Compiler loaded 23 nodes on review.py",
-            "RAG vector indexed new OWASP specifications"
-        ];
-
-        let index = 0;
-        ticker.innerHTML = `<div class="text-white py-1">➔ ${logs[index]}</div>`;
-
-        // Loop feed updates
-        if (this.tickerInterval) clearInterval(this.tickerInterval);
-        this.tickerInterval = setInterval(() => {
-            index = (index + 1) % logs.length;
-            ticker.innerHTML = `<div class="text-white py-1 ticker-animate">➔ ${logs[index]}</div>`;
-        }, 3000);
-    }
-};
-export default dashboardView;
+export { CATEGORY_ICON };

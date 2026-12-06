@@ -116,3 +116,7 @@ codemind.db-journal
 # Environment Variables
 .env
 backend/.env
+
+# CodeMind runtime data (SQLite DB, generated secret key)
+backend/data/
+!backend/.env.example

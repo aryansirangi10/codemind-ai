@@ -1,292 +1,334 @@
-/* --- LANDING VIEW TEMPLATE --- */
+import { api } from "../api.js";
+import { LANDING_SAMPLE, SAMPLES } from "../samples.js";
+import { session } from "../store.js";
+import { createEditor } from "../ui/editor.js";
+import { $, $$, el, esc, langFromPath, on, prefersReducedMotion, sleep, spotlight } from "../ui/dom.js";
+import { highlight } from "../ui/highlight.js";
+import { icon } from "../ui/icons.js";
+import { countUp, magnetic, reveal, scramble, splitWords, tilt, typewriter } from "../ui/motion.js";
+import { toastError } from "../ui/overlay.js";
+import { findingList, scoreHeader, scoreRing } from "../ui/results.js";
 
-import { uiState } from '../state/uiState.js';
+const LANGS = ["Python", "JavaScript", "TypeScript", "Java", "Go", "PHP", "Ruby", "C#", "Kotlin", "Rust", "Swift", "C / C++"];
+const FALLBACK_HITS = [
+  { line: 4, title: "Hardcoded secret", severity: "high" },
+  { line: 11, title: "SQL injection", severity: "critical" },
+  { line: 15, title: "Exception swallowed", severity: "high" },
+  { line: 18, title: "Dynamic code execution", severity: "critical" },
+];
 
-export const landingView = {
-    render() {
-        const container = document.getElementById("view-landing");
-        if (!container) return;
+const FEATURES = [
+  ["code", "AST-precise detection", "Python is parsed into a real syntax tree, so findings point at the exact call and line, not a regex guess. 12 other languages use tuned pattern and structure rules."],
+  ["wrench", "Fixes you can paste", "SQL injections are rewritten into parameterized queries, secrets moved to env vars, swallowed errors given proper handling. Copy and ship."],
+  ["gauge", "Explainable scoring", "Five weighted categories, severity gates and a written reason for every cap. You always know why a file got its grade."],
+  ["sparkles", "Optional AI reviewer", "Add an OpenAI, OpenRouter or Gemini key and an LLM looks for logic bugs the rules can't see. Static results never depend on it."],
+  ["history", "History and triage", "Every review is saved per project. Resolve or ignore findings and watch the trend line climb as you fix things."],
+  ["chat", "Reports and assistant", "Export polished Markdown or HTML reports, or ask the assistant what to fix first and why it matters."],
+];
 
-        container.innerHTML = `
-            <!-- Landing Navigation -->
-            <nav class="top-breadcrumb-bar border-b border-white/5" style="height: 80px; position: sticky; top: 0; z-index: 100;">
-                <div class="flex items-center gap-3">
-                    <div class="w-8 h-8 rounded-md bg-gradient-to-tr from-[#FF3B30] to-[#FF6B6B] flex items-center justify-center font-bold font-heading text-white">C</div>
-                    <span class="text-xl font-logo select-none text-white">CodeMind <span class="text-gradient-primary">AI</span></span>
-                </div>
-                <div class="flex items-center gap-8 text-sm font-medium text-muted">
-                    <a href="#features" class="hover:text-white transition-colors">Features</a>
-                    <a href="#solutions" class="hover:text-white transition-colors">Solutions</a>
-                    <a href="#pricing" class="hover:text-white transition-colors">Pricing</a>
-                    <a href="#faq" class="hover:text-white transition-colors">FAQ</a>
-                </div>
-                <div class="flex items-center gap-4">
-                    <button id="btn-landing-login" class="btn-premium btn-premium-secondary">Login</button>
-                    <button id="btn-landing-demo" class="btn-premium btn-premium-primary">Book Demo</button>
-                </div>
-            </nav>
+export function renderLanding(root) {
+  const loggedIn = session.loggedIn;
+  root.innerHTML = `
+    <div class="landing">
+      <div class="aurora" aria-hidden="true"><span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span></div>
+      <div class="grid-bg" aria-hidden="true"></div>
 
-            <!-- Hero Section -->
-            <div class="mx-auto max-w-7xl px-8 py-20 text-center relative z-10 flex flex-col items-center">
-                <!-- Spotlight ambient background -->
-                <div class="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[300px] bg-[#FF3B30]/5 blur-[120px] rounded-full pointer-events-none"></div>
+      <header class="l-nav">
+        <a href="#/" class="brand-link">${brandMark()}<span>CodeMind<span class="muted"> AI</span></span></a>
+        <nav class="l-links">
+          <a href="#features" data-scroll>Features</a><a href="#how" data-scroll>How it works</a><a href="#demo" data-scroll>Live demo</a>
+        </nav>
+        <div class="row gap-6">
+          ${loggedIn ? `<a class="btn btn-primary btn-sm" href="#/app">Open dashboard ${icon("arrowRight")}</a>`
+            : `<a class="btn btn-ghost btn-sm" href="#/login">Sign in</a><a class="btn btn-primary btn-sm" href="#/register">Get started</a>`}
+        </div>
+      </header>
 
-                <div class="badge-premium badge-premium-accent mb-6 animate-pulse">Platform Launch 2.0</div>
-                <h1 class="text-5xl md:text-7xl font-heading font-bold mb-6 max-w-4xl text-white leading-tight">
-                    Enterprise AI <br>Engineering Intelligence
-                </h1>
-                <p class="text-lg md:text-xl text-muted font-normal max-w-2xl mb-10 leading-relaxed">
-                    Review, secure, optimize, and understand your entire codebase using multiple autonomous AI agents working together in real time.
-                </p>
-                <div class="flex items-center gap-4 mb-20">
-                    <button id="btn-hero-start" class="btn-premium btn-premium-primary h-12 px-8 text-sm rounded-lg">Start Free</button>
-                    <button id="btn-hero-demo" class="btn-premium btn-premium-secondary h-12 px-8 text-sm rounded-lg">Watch Demo</button>
-                </div>
+      <section class="hero">
+        <div class="hero-copy">
+          <a class="pill" href="#demo" data-scroll><span class="live-dot"></span><span class="pill-text">v2.0 · <b data-rule-count>38</b> rules · 12 languages</span>${icon("arrowRight")}</a>
+          <h1 class="hero-title display">Catch the bug before it <span class="grad-text">ships.</span></h1>
+          <p class="hero-sub">CodeMind finds <span class="type-wrap"><span class="type-target">SQL injection</span><span class="caret"></span></span><br class="br-md"> in milliseconds, explains why it matters, and hands you the fix.</p>
+          <div class="hero-cta">
+            <a class="btn btn-primary btn-lg magnet" href="${loggedIn ? "#/studio" : "#/register"}">${loggedIn ? "Open the studio" : "Start reviewing free"} ${icon("arrowRight")}</a>
+            <a class="btn btn-lg" href="#demo" data-scroll>${icon("play")} Try it live</a>
+          </div>
+          <div class="hero-proof">
+            <span>${icon("check")}No setup beyond Python</span><span>${icon("check")}Your code stays local</span><span>${icon("check")}Works offline</span>
+          </div>
+        </div>
 
-                <!-- Scrolling Floating Code Window -->
-                <div class="w-full max-w-4xl rounded-xl border border-white/5 bg-[#0a0a0a] p-1 mb-24 shadow-2xl relative overflow-hidden">
-                    <div class="flex items-center justify-between px-4 py-3 border-b border-white/5 bg-panel">
-                        <div class="flex gap-2">
-                            <span class="w-3 h-3 rounded-full bg-[#FF3B30]/30"></span>
-                            <span class="w-3 h-3 rounded-full bg-[#F59E0B]/30"></span>
-                            <span class="w-3 h-3 rounded-full bg-[#22C55E]/30"></span>
-                        </div>
-                        <span class="text-xs font-code text-muted">ai_review_agent.py</span>
-                        <span class="text-xs font-code text-gradient-primary">● Active Pipeline</span>
-                    </div>
-                    <pre class="p-6 text-left text-sm font-code text-[#FF6B6B] overflow-x-auto bg-[#050505]"><code>def run_security_pipeline(code: str, rag_context: dict):
-    # AST analysis check pre-filter
-    ast_findings = ast_scanner.parse(code)
-    if ast_findings:
-        logger.warn(f"AST tagged {len(ast_findings)} alerts")
-    
-    # Trigger Parallel Agents Scan
-    results = parallel_orch([
-        SecurityAgent.scan(code, rag_context),
-        PerformanceAgent.scan(code),
-        QAExceptionAgent.scan(code)
-    ])
-    return Supervisor.consolidate(results)</code></pre>
-                </div>
-
-                <!-- Metrics Section -->
-                <h2 class="text-2xl font-heading mb-12 text-muted uppercase tracking-wider">Engineering Impact Metrics</h2>
-                <div class="grid grid-cols-2 md:grid-cols-5 gap-8 w-full max-w-5xl mb-28 text-left">
-                    <div class="p-4 border-l-2 border-[#FF3B30]/40">
-                        <div class="text-4xl font-heading font-bold text-white mb-2">98%</div>
-                        <div class="text-xs text-muted font-medium">Review Accuracy</div>
-                    </div>
-                    <div class="p-4 border-l-2 border-[#6C5CE7]/40">
-                        <div class="text-4xl font-heading font-bold text-white mb-2">4</div>
-                        <div class="text-xs text-muted font-medium">AI Agents</div>
-                    </div>
-                    <div class="p-4 border-l-2 border-[#3B82F6]/40">
-                        <div class="text-4xl font-heading font-bold text-white mb-2">100+</div>
-                        <div class="text-xs text-muted font-medium">Security Rules</div>
-                    </div>
-                    <div class="p-4 border-l-2 border-[#22C55E]/40">
-                        <div class="text-4xl font-heading font-bold text-white mb-2">12x</div>
-                        <div class="text-xs text-muted font-medium">Faster Reviews</div>
-                    </div>
-                    <div class="p-4 border-l-2 border-[#F59E0B]/40">
-                        <div class="text-4xl font-heading font-bold text-white mb-2">&lt;500ms</div>
-                        <div class="text-xs text-muted font-medium">AST Scan Speed</div>
-                    </div>
-                </div>
-
-                <!-- Trusted Technologies -->
-                <h2 class="text-xs font-heading font-semibold text-muted uppercase tracking-widest mb-8">Built With Enterprise Technologies</h2>
-                <div class="flex flex-wrap items-center justify-center gap-12 mb-32 opacity-50">
-                    <span class="text-sm font-bold text-white">GitHub API</span>
-                    <span class="text-sm font-bold text-white">FastAPI</span>
-                    <span class="text-sm font-bold text-white">Docker</span>
-                    <span class="text-sm font-bold text-white">Python AST</span>
-                    <span class="text-sm font-bold text-white">OWASP Rules</span>
-                    <span class="text-sm font-bold text-white">Monaco Editor</span>
-                </div>
-
-                <!-- Features Section -->
-                <div id="features" class="w-full max-w-6xl mb-32">
-                    <h2 class="text-4xl font-heading font-bold text-center mb-16 text-white">Built for Security & Performance Engineers</h2>
-                    <div class="grid grid-cols-1 md:grid-cols-3 gap-8">
-                        <div class="glass-panel text-left">
-                            <div class="w-10 h-10 rounded-md bg-[#FF3B30]/10 border border-[#FF3B30]/20 flex items-center justify-center text-[#FF3B30] mb-6">
-                                <span class="font-bold">AST</span>
-                            </div>
-                            <h3 class="text-xl font-heading font-bold mb-3 text-white">AST Linter Scanner</h3>
-                            <p class="text-sm text-muted leading-relaxed">
-                                Compiles source trees locally before triggering models. Catches SQL concatenation leaks, exceptions, and vulnerabilities instantly.
-                            </p>
-                        </div>
-                        <div class="glass-panel text-left">
-                            <div class="w-10 h-10 rounded-md bg-[#6C5CE7]/10 border border-[#6C5CE7]/20 flex items-center justify-center text-[#6C5CE7] mb-6">
-                                <span class="font-bold">RAG</span>
-                            </div>
-                            <h3 class="text-xl font-heading font-bold mb-3 text-white">Contextual RAG Indexes</h3>
-                            <p class="text-sm text-muted leading-relaxed">
-                                Indexes code guidelines locally using vector models to enforce OWASP Top 10 standards and internal naming conventions dynamically.
-                            </p>
-                        </div>
-                        <div class="glass-panel text-left">
-                            <div class="w-10 h-10 rounded-md bg-[#22C55E]/10 border border-[#22C55E]/20 flex items-center justify-center text-[#22C55E] mb-6">
-                                <span class="font-bold">MA</span>
-                            </div>
-                            <h3 class="text-xl font-heading font-bold mb-3 text-white">Multi-Agent Pipelines</h3>
-                            <p class="text-sm text-muted leading-relaxed">
-                                Security, Performance, QA, and Architecture agents scan code concurrently. The supervisor dedups findings and aggregates scores.
-                            </p>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Pricing Plan Tiers -->
-                <div id="pricing" class="w-full max-w-5xl mb-32">
-                    <h2 class="text-4xl font-heading font-bold text-center mb-6 text-white">Simple, Enterprise-Grade Pricing</h2>
-                    <p class="text-muted mb-16 max-w-lg mx-auto">Scale your code auditing seamlessly from individuals to massive global team workspaces.</p>
-                    <div class="grid grid-cols-1 md:grid-cols-3 gap-8">
-                        <div class="glass-panel text-left flex flex-col justify-between">
-                            <div>
-                                <h3 class="text-lg font-heading font-bold text-white mb-2">Starter</h3>
-                                <div class="text-3xl font-heading font-bold text-white mb-4">$0 <span class="text-xs font-normal text-muted">/ month</span></div>
-                                <p class="text-xs text-muted mb-6">Perfect for individual developer audits and sandbox integrations.</p>
-                                <ul class="text-xs text-muted gap-3 flex flex-col mb-8">
-                                    <li>✓ 1 Active Workspace</li>
-                                    <li>✓ Standard AST Parsing Scans</li>
-                                    <li>✓ 5 Reviews per day</li>
-                                </ul>
-                            </div>
-                            <button class="btn-premium btn-premium-secondary w-full btn-price-select">Start Free</button>
-                        </div>
-                        <div class="glass-panel text-left flex flex-col justify-between border-[#FF3B30]/40 bg-[#161212]/50 relative">
-                            <div class="absolute top-4 right-4 badge-premium badge-premium-danger">Popular</div>
-                            <div>
-                                <h3 class="text-lg font-heading font-bold text-white mb-2">Professional</h3>
-                                <div class="text-3xl font-heading font-bold text-white mb-4">$49 <span class="text-xs font-normal text-muted">/ month</span></div>
-                                <p class="text-xs text-muted mb-6">For scaling teams that need deep AST context and concurrent agent scans.</p>
-                                <ul class="text-xs text-muted gap-3 flex flex-col mb-8">
-                                    <li>✓ 10 Active Workspaces</li>
-                                    <li>✓ Parallel AI Specialist Agents</li>
-                                    <li>✓ Unlimited reviews & API playground</li>
-                                    <li>✓ Shared Team Collaboration dashboard</li>
-                                </ul>
-                            </div>
-                            <button class="btn-premium btn-premium-primary w-full btn-price-select">Upgrade to Pro</button>
-                        </div>
-                        <div class="glass-panel text-left flex flex-col justify-between">
-                            <div>
-                                <h3 class="text-lg font-heading font-bold text-white mb-2">Enterprise</h3>
-                                <div class="text-3xl font-heading font-bold text-white mb-4">Custom</div>
-                                <p class="text-xs text-muted mb-6">Full compliance, localized deployments, and custom policy configurations.</p>
-                                <ul class="text-xs text-muted gap-3 flex flex-col mb-8">
-                                    <li>✓ Unlimited Orgs & Workspaces</li>
-                                    <li>✓ Custom LLM prompt configurations</li>
-                                    <li>✓ Webhook integrations & Audit logs</li>
-                                    <li>✓ SOC 2, ISO 27001 compliance logs</li>
-                                </ul>
-                            </div>
-                            <button class="btn-premium btn-premium-secondary w-full btn-price-select">Contact Sales</button>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- FAQs Section -->
-                <div id="faq" class="w-full max-w-4xl text-left mb-32">
-                    <h2 class="text-3xl font-heading font-bold mb-12 text-center text-white">Frequently Asked Questions</h2>
-                    <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
-                        <div>
-                            <h4 class="text-base font-heading font-bold text-white mb-2">How does the AST Parser work?</h4>
-                            <p class="text-xs text-muted leading-relaxed">
-                                CodeMind compiles your code into an Abstract Syntax Tree locally inside the FastAPI backend. This tags obvious issues (concatenations, credentials leaks) immediately without sending code to LLMs.
-                            </p>
-                        </div>
-                        <div>
-                            <h4 class="text-base font-heading font-bold text-white mb-2">Is my codebase sent to external LLMs?</h4>
-                            <p class="text-xs text-muted leading-relaxed">
-                                You can configure CodeMind to run local models (e.g. Ollama/Llama) or specify your enterprise OpenAI API keys. No code is stored by third parties.
-                            </p>
-                        </div>
-                        <div>
-                            <h4 class="text-base font-heading font-bold text-white mb-2">What is the role of the Supervisor Agent?</h4>
-                            <p class="text-xs text-muted leading-relaxed">
-                                The Supervisor consolidates responses from the security, performance, and QA agents, filters duplicate warnings, and uses weights to calculate the workspace quality score.
-                            </p>
-                        </div>
-                        <div>
-                            <h4 class="text-base font-heading font-bold text-white mb-2">Can I apply fixes automatically?</h4>
-                            <p class="text-xs text-muted leading-relaxed">
-                                Yes. The Monaco reviews view displays side-by-side git diffs. Clicking "Apply Patch" updates the workspace code automatically.
-                            </p>
-                        </div>
-                    </div>
-                </div>
+        <div class="hero-visual">
+          <div class="window tilt-me">
+            <div class="window-bar">
+              <span class="lights"><i></i><i></i><i></i></span>
+              <span class="window-file">${icon("file")}${esc(LANDING_SAMPLE.path)}</span>
+              <span class="window-status"><span class="spinner"></span><span class="status-text">Scanning…</span></span>
             </div>
+            <div class="window-body">
+              <div class="window-scan"></div>
+              <pre class="window-code"></pre>
+            </div>
+          </div>
+          <div class="float-card float-score"><div class="fs-ring"></div><div><div class="upper muted">Health</div><div class="fs-grade display">F</div><div class="tiny muted fs-note">2 critical issues</div></div></div>
+          <div class="float-card float-fix">
+            <div class="row gap-6 small"><span class="badge badge-good">${icon("wrench")}Fix ready</span><span class="muted mono tiny">line 11</span></div>
+            <pre class="code-block fix">${highlight('cursor.execute(\n    "SELECT * FROM users WHERE username = ?",\n    (username,),\n)', "python")}</pre>
+          </div>
+        </div>
+      </section>
 
-            <!-- Footer -->
-            <footer class="border-t border-white/5 bg-panel py-16 px-8 relative z-10">
-                <div class="mx-auto max-w-7xl grid grid-cols-2 md:grid-cols-4 gap-8 mb-12 text-left">
-                    <div>
-                        <span class="text-base font-heading font-bold text-white mb-4 block">Product</span>
-                        <ul class="text-xs text-muted flex flex-col gap-3">
-                            <li><a href="#" class="hover:text-white">Features</a></li>
-                            <li><a href="#" class="hover:text-white">Pricing</a></li>
-                            <li><a href="#" class="hover:text-white">Integrations</a></li>
-                            <li><a href="#" class="hover:text-white">Security Specs</a></li>
-                        </ul>
-                    </div>
-                    <div>
-                        <span class="text-base font-heading font-bold text-white mb-4 block">Resources</span>
-                        <ul class="text-xs text-muted flex flex-col gap-3">
-                            <li><a href="#" class="hover:text-white">Documentation</a></li>
-                            <li><a href="#" class="hover:text-white">API Playground</a></li>
-                            <li><a href="#" class="hover:text-white">Release Logs</a></li>
-                            <li><a href="#" class="hover:text-white">Vulnerability DB</a></li>
-                        </ul>
-                    </div>
-                    <div>
-                        <span class="text-base font-heading font-bold text-white mb-4 block">Company</span>
-                        <ul class="text-xs text-muted flex flex-col gap-3">
-                            <li><a href="#" class="hover:text-white">About Us</a></li>
-                            <li><a href="#" class="hover:text-white">Careers</a></li>
-                            <li><a href="#" class="hover:text-white">Trust Center</a></li>
-                            <li><a href="#" class="hover:text-white">Contact</a></li>
-                        </ul>
-                    </div>
-                    <div>
-                        <span class="text-base font-heading font-bold text-white mb-4 block">Legals</span>
-                        <ul class="text-xs text-muted flex flex-col gap-3">
-                            <li><a href="#" class="hover:text-white">Terms of Service</a></li>
-                            <li><a href="#" class="hover:text-white">Privacy Policy</a></li>
-                            <li><a href="#" class="hover:text-white">Compliance Docs</a></li>
-                            <li><a href="#" class="hover:text-white">Audit Logs</a></li>
-                        </ul>
-                    </div>
-                </div>
-                <div class="mx-auto max-w-7xl flex items-center justify-between border-t border-white/5 pt-8 text-xs text-muted">
-                    <span>© 2026 CodeMind AI Platform. All rights reserved.</span>
-                    <span>System Status: <span class="text-success">● Fully Operational</span></span>
-                </div>
-            </footer>
-        `;
+      <section class="marquee" aria-label="Supported languages">
+        <div class="marquee-track">${[...LANGS, ...LANGS].map((l) => `<span>${icon("code")}${l}</span>`).join("")}</div>
+      </section>
 
-        // Bind interactive events
-        document.getElementById("btn-landing-login").addEventListener("click", () => {
-            uiState.setViewState("auth");
-        });
-        document.getElementById("btn-hero-start").addEventListener("click", () => {
-            uiState.setViewState("auth");
-        });
-        document.querySelectorAll(".btn-price-select").forEach(btn => {
-            btn.addEventListener("click", () => {
-                uiState.setViewState("auth");
-            });
-        });
-        document.getElementById("btn-landing-demo").addEventListener("click", () => {
-            uiState.setViewState("console");
-            uiState.setConsoleView("codereview");
-        });
-        document.getElementById("btn-hero-demo").addEventListener("click", () => {
-            uiState.setViewState("console");
-            uiState.setConsoleView("codereview");
-        });
+      <section class="stats container">
+        ${stat("data-rule-count-big", "38", "rules mapped to CWE and OWASP", "rules")}
+        ${stat("data-lang-count", "12", "languages analyzed", "langs")}
+        ${stat("data-scan-ms", "5", "ms to scan the demo file", "ms")}
+        ${stat("data-cats", "5", "explainable score categories", "cats")}
+      </section>
+
+      <section id="features" class="section container">
+        <div class="section-head" data-reveal>
+          <span class="eyebrow">${icon("sparkles")} Why CodeMind</span>
+          <h2 class="display">Reviews that read like a <span class="grad-text">senior engineer</span> wrote them</h2>
+          <p class="muted">Every finding tells you what's wrong, why it matters, where it is, and exactly how to fix it.</p>
+        </div>
+        <div class="feature-grid">
+          ${FEATURES.map(([ic, title, body], i) => `
+            <article class="feature card card-glow tilt-card" data-reveal style="--d:${(i % 3) * 90}ms">
+              <div class="feature-icon">${icon(ic)}</div>
+              <h3>${title}</h3><p class="muted">${body}</p>
+            </article>`).join("")}
+        </div>
+      </section>
+
+      <section id="how" class="section container">
+        <div class="section-head" data-reveal>
+          <span class="eyebrow">${icon("activity")} How it works</span>
+          <h2 class="display">From paste to fix in three steps</h2>
+        </div>
+        <div class="steps" data-reveal>
+          <svg class="steps-line" viewBox="0 0 1000 4" preserveAspectRatio="none" aria-hidden="true"><line x1="0" y1="2" x2="1000" y2="2"/></svg>
+          ${[["upload", "Paste or drop files", "Up to 25 files per review, any of 12 languages. Or pick a sample to see it work."],
+             ["cpu", "Engine + optional AI", "AST and pattern rules run in milliseconds. If an AI key is set, an LLM adds what rules can't see."],
+             ["shieldCheck", "Fix with confidence", "Prioritized findings, ready-to-paste fixes, a health grade, and a history to track progress."]]
+            .map(([ic, t, b], i) => `<div class="step" style="--d:${i * 160}ms"><div class="step-num">${icon(ic)}<span>${i + 1}</span></div><h3>${t}</h3><p class="muted">${b}</p></div>`).join("")}
+        </div>
+      </section>
+
+      <section id="demo" class="section container">
+        <div class="section-head" data-reveal>
+          <span class="eyebrow"><span class="live-dot"></span> Live, no account needed</span>
+          <h2 class="display">Try it on real code</h2>
+          <p class="muted">This runs the actual engine on the server. Edit the code, pick a sample, or paste your own.</p>
+        </div>
+        <div class="demo card" data-reveal>
+          <div class="demo-editor">
+            <div class="demo-bar">
+              <div class="row-wrap demo-samples">${SAMPLES.map((s, i) => `<button class="chip ${i === 0 ? "active" : ""}" data-sample="${s.id}"><span class="dot" style="--c:var(--${s.tone === "good" ? "good" : `sev-${s.tone}`})"></span>${esc(s.label)}</button>`).join("")}</div>
+              <button class="btn btn-primary btn-sm" data-run>${icon("play")}Analyze</button>
+            </div>
+            <div class="demo-editor-host"></div>
+          </div>
+          <div class="demo-results">
+            <div class="empty"><div class="empty-icon">${icon("target")}</div><h3>Press Analyze</h3><p>Results appear here with the score, every finding and the suggested fixes.</p></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section container">
+        <div class="cta-final" data-reveal>
+          <div class="cta-glow" aria-hidden="true"></div>
+          <h2 class="display">Ship cleaner code this afternoon.</h2>
+          <p>Create a free local account, keep a history of every review, and let the assistant tell you what to fix first.</p>
+          <div class="row-wrap" style="justify-content:center">
+            <a class="btn btn-lg cta-btn magnet" href="${loggedIn ? "#/studio" : "#/register"}">${loggedIn ? "Open the studio" : "Create your account"} ${icon("arrowRight")}</a>
+            ${loggedIn ? "" : `<a class="btn btn-lg btn-ghost cta-ghost" href="#/login?demo=1">Use the demo account</a>`}
+          </div>
+        </div>
+      </section>
+
+      <footer class="l-foot container">
+        <div class="row">${brandMark()}<span class="small">CodeMind AI · open-source code review</span></div>
+        <div class="row small muted gap-16"><a href="/docs" target="_blank" rel="noopener">API docs</a><a href="#features" data-scroll>Features</a><a href="#demo" data-scroll>Demo</a></div>
+      </footer>
+    </div>`;
+
+  const cleanups = [];
+  const landing = $(".landing", root);
+  cleanups.push(spotlight(landing));
+  on(landing, "click", "[data-scroll]", (e, a) => {
+    const target = $(a.getAttribute("href"), landing);
+    if (target) { e.preventDefault(); target.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "start" }); }
+  });
+
+  splitWords($(".hero-title", root));
+  cleanups.push(typewriter($(".type-target", root), ["SQL injection", "leaked API keys", "N+1 queries", "swallowed errors", "unsafe eval()", "XSS sinks"]));
+  magnetic($$(".magnet", root));
+  tilt($$(".tilt-card", root), 6);
+  tilt($$(".tilt-me", root), 4);
+  reveal(root);
+
+  // Nav gets a solid background once you scroll.
+  const nav = $(".l-nav", root);
+  const onScroll = () => nav.classList.toggle("scrolled", window.scrollY > 12);
+  window.addEventListener("scroll", onScroll, { passive: true });
+  cleanups.push(() => window.removeEventListener("scroll", onScroll));
+
+  // Steps connector draws when revealed.
+  $(".steps", root).addEventListener("revealed", (e) => e.currentTarget.classList.add("drawn"));
+
+  const stopHero = runHero(root);
+  cleanups.push(stopHero);
+  initStats(root);
+  initDemo(root);
+  return () => cleanups.forEach((fn) => fn && fn());
+}
+
+function stat(attr, value, label, key) {
+  return `<div class="stat" data-reveal><div class="stat-num display"><span ${attr}>${value}</span>${key === "langs" ? "+" : ""}</div><div class="stat-label muted">${label}</div></div>`;
+}
+
+export function brandMark(size = 28) {
+  return `<span class="brand-mark" style="width:${size}px;height:${size}px">${icon("logo")}</span>`;
+}
+
+async function initStats(root) {
+  const counters = () => {
+    countUp($("[data-lang-count]", root), 12, { duration: 1400 });
+    countUp($("[data-cats]", root), 5, { duration: 1000 });
+  };
+  const statsSection = $(".stats", root);
+  const io = new IntersectionObserver((entries) => {
+    if (entries.some((e) => e.isIntersecting)) { io.disconnect(); counters(); statsSection.classList.add("live"); }
+  }, { threshold: 0.4 });
+  io.observe(statsSection);
+  try {
+    const { rules } = await api.rules();
+    $$("[data-rule-count]", root).forEach((n) => { n.textContent = rules.length; });
+    const big = $("[data-rule-count-big]", root);
+    const run = () => countUp(big, rules.length, { duration: 1500 });
+    statsSection.classList.contains("live") ? run() : new IntersectionObserver((en, o) => { if (en.some((x) => x.isIntersecting)) { o.disconnect(); run(); } }, { threshold: 0.4 }).observe(statsSection);
+  } catch { /* backend offline: keep defaults */ }
+}
+
+function runHero(root) {
+  const code = $(".window-code", root);
+  const lines = LANDING_SAMPLE.code.replace(/\n$/, "").split("\n");
+  code.innerHTML = lines.map((l, i) => `<div class="wl" data-line="${i + 1}"><span class="wl-n">${i + 1}</span><span class="wl-c">${highlight(l, "python") || " "}</span></div>`).join("");
+  let hits = FALLBACK_HITS;
+  let score = 45;
+  let stopped = false;
+
+  api.analyze(LANDING_SAMPLE.code, LANDING_SAMPLE.path).then((res) => {
+    const seen = new Set();
+    const real = res.findings.filter((f) => ["critical", "high"].includes(f.severity) && !seen.has(f.line) && seen.add(f.line))
+      .slice(0, 5).map((f) => ({ line: f.line, title: f.title, severity: f.severity }));
+    if (real.length) hits = real.sort((a, b) => a.line - b.line);
+    score = res.scores.overall;
+    const ms = $("[data-scan-ms]", root);
+    if (ms) ms.textContent = Math.max(1, res.duration_ms);
+    const crit = res.findings.filter((f) => f.severity === "critical").length;
+    const note = $(".fs-note", root);
+    if (note) note.textContent = `${crit} critical issue${crit === 1 ? "" : "s"}`;
+    const grade = $(".fs-grade", root);
+    if (grade) grade.textContent = res.scores.grade;
+  }).catch(() => {});
+
+  const win = $(".window", root);
+  const scan = $(".window-scan", root);
+  const status = $(".status-text", root);
+  const scoreCard = $(".float-score", root);
+  const fixCard = $(".float-fix", root);
+
+  const alive = () => !stopped && win.isConnected;
+  async function cycle() {
+    while (alive()) {
+      win.classList.remove("done");
+      $$(".wl", code).forEach((n) => { n.className = "wl"; n.querySelector(".wl-tag")?.remove(); });
+      scoreCard.classList.remove("show");
+      fixCard.classList.remove("show");
+      status.textContent = "Scanning…";
+      await sleep(500);
+      if (!alive()) return;
+      win.classList.add("scanning");
+      const total = lines.length;
+      const reduced = prefersReducedMotion();
+      for (let i = 1; i <= total; i++) {
+        if (!alive()) return;
+        scan.style.transform = `translateY(${(i - 1) * 21}px)`;
+        const hit = hits.find((h) => h.line === i);
+        if (hit) {
+          const row = $(`.wl[data-line="${i}"]`, code);
+          if (row) {
+            row.classList.add("hit", `hit-${hit.severity}`);
+            const tag = el(`<span class="wl-tag sev-${hit.severity}"><span class="dot" style="--c:var(--sev-${hit.severity})"></span><span></span></span>`);
+            row.appendChild(tag);
+            scramble(tag.lastElementChild, hit.title, { duration: 500 });
+          }
+        }
+        await sleep(reduced ? 0 : 110);
+      }
+      if (!alive()) return;
+      win.classList.remove("scanning");
+      win.classList.add("done");
+      status.textContent = `${hits.length} issues found`;
+      const ringHost = $(".fs-ring", root);
+      ringHost.innerHTML = "";
+      ringHost.appendChild(scoreRing(score, { size: 64, stroke: 6, label: "" }));
+      scoreCard.classList.add("show");
+      await sleep(500);
+      if (!alive()) return;
+      fixCard.classList.add("show");
+      await sleep(reduced ? 60000 : 5200);
     }
-};
+  }
+  cycle();
+  return () => { stopped = true; };
+}
+
+function initDemo(root) {
+  let sample = SAMPLES[0];
+  const editor = createEditor({ value: sample.code, language: "python", label: "Demo code" });
+  $(".demo-editor-host", root).appendChild(editor.el);
+  const results = $(".demo-results", root);
+  const runBtn = $("[data-run]", root);
+
+  on($(".demo", root), "click", "[data-sample]", (e, b) => {
+    sample = SAMPLES.find((s) => s.id === b.dataset.sample);
+    $$(".demo-samples .chip", root).forEach((c) => c.classList.toggle("active", c === b));
+    editor.setValue(sample.code, langFromPath(sample.path));
+    run();
+  });
+  runBtn.addEventListener("click", run);
+
+  async function run() {
+    runBtn.classList.add("is-loading");
+    editor.setScanning(true);
+    const started = performance.now();
+    try {
+      const res = await api.analyze(editor.value, sample.path);
+      await sleep(Math.max(0, 650 - (performance.now() - started)));
+      const review = { scores: res.scores, findings: res.findings };
+      results.innerHTML = "";
+      const head = scoreHeader(review);
+      head.classList.add("demo-score");
+      results.appendChild(head);
+      const summary = el(`<p class="small subtle demo-summary">${esc(res.summary)} <span class="muted">(${res.duration_ms} ms)</span></p>`);
+      results.appendChild(summary);
+      results.appendChild(findingList(res.findings, {
+        languageOf: () => langFromPath(sample.path),
+        onLocate: (_, line) => editor.revealLine(line),
+      }));
+      editor.setMarkers(res.findings.map((f) => ({ line: f.line, severity: f.severity })));
+      results.scrollTop = 0;
+    } catch (err) {
+      toastError(err, "Analysis failed");
+    } finally {
+      editor.setScanning(false);
+      runBtn.classList.remove("is-loading");
+    }
+  }
+}
