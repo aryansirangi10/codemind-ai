@@ -120,3 +120,8 @@ backend/.env
 # CodeMind runtime data (SQLite DB, generated secret key)
 backend/data/
 !backend/.env.example
+
+# Shared VS Code settings (test runner + interpreter); keep personal settings out
+!.vscode/
+.vscode/*
+!.vscode/settings.json

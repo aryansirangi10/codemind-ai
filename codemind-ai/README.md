@@ -34,6 +34,20 @@ Sign in with the demo account (`dev@codemind.ai` / `password123`), which is seed
 | `PORT=9000 ./run.sh` | Start on another port |
 | `./run.sh --test` | Run the test suite |
 
+### Running the tests
+
+pytest is installed **inside `backend/.venv`**, not in your system Python. Run the tests one of these ways:
+
+```bash
+./run.sh --test                          # easiest: creates the venv if needed, then runs all 35 tests
+backend/.venv/bin/python -m pytest       # direct, from the project root
+source backend/.venv/bin/activate && pytest   # or activate the venv first
+```
+
+If you see `command not found: pytest` or `No module named pytest`, you are using the system Python. Use one of the commands above.
+
+**VS Code:** the repo ships `.vscode/settings.json`, so the Testing panel (beaker icon) finds the tests automatically. If it shows nothing, run **Python: Select Interpreter** and pick `backend/.venv/bin/python`.
+
 ### Manual setup
 
 ```bash
@@ -41,7 +55,6 @@ cd backend
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
 uvicorn app.main:app --reload --port 8123
-pytest -q
 ```
 
 ### Docker (with PostgreSQL)
