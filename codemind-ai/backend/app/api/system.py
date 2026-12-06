@@ -8,7 +8,9 @@ from app.analysis.languages import LANGUAGE_LABELS, default_filename, detect_lan
 from app.config import APP_VERSION, settings
 from app.db import get_db
 from app.deps import client_ip
-from app.schemas import AnalyzeOut, AnalyzeRequest
+from app.analysis.engine import fix_all
+from app.analysis.fixes import apply_fixes
+from app.schemas import AnalyzeOut, AnalyzeRequest, FixOut, FixRequest
 from app.security import analyze_limiter
 from app.services import llm
 
@@ -48,3 +50,20 @@ def analyze(payload: AnalyzeRequest, request: Request):
         "summary": result.summary(), "score_notes": s["notes"], "stats": result.stats(),
         "findings": [f.to_dict() for f in result.findings], "duration_ms": result.duration_ms,
     }
+
+
+@router.post("/fix", response_model=FixOut)
+def fix(payload: FixRequest, request: Request):
+    """Apply fixes to code (stateless). With `fixes` omitted, every safe fix is applied in up to 4 passes."""
+    if not analyze_limiter.allow(client_ip(request)):
+        raise HTTPException(429, "Too many requests. Slow down a little.")
+    lang = payload.language or detect_language(payload.file_name or "", payload.code)
+    path = payload.file_name or default_filename(lang)
+    if payload.fixes is None:
+        new, applied, before, after = fix_all(path, payload.code, language=lang, rules=set(payload.rules) if payload.rules else None)
+        return {"code": new, "applied": [f"{rid}:{line}" for rid, line in applied], "skipped": [], "changed": new != payload.code,
+                "score_before": before.scores["overall"], "score_after": after.scores["overall"],
+                "grade_before": before.scores["grade"], "grade_after": after.scores["grade"]}
+    fixes = [(item.id, [e.model_dump() for e in item.edits]) for item in payload.fixes]
+    new, applied, skipped = apply_fixes(payload.code, fixes, lang)
+    return {"code": new, "applied": applied, "skipped": skipped, "changed": new != payload.code}

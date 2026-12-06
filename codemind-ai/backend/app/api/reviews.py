@@ -3,7 +3,7 @@ from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import HTMLResponse, PlainTextResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from sqlalchemy import or_
 from sqlalchemy.orm import Session, selectinload
 
@@ -12,6 +12,7 @@ from app.deps import get_current_user
 from app.models import Project, Review, ReviewFinding, User
 from app.schemas import FindingOut, FindingUpdate, ReviewCreate, ReviewOut, ReviewSummaryOut
 from app.services import reports
+from app.services.sarif import to_sarif
 from app.services.review_service import get_owned_review, review_detail, review_summary, run_review
 
 router = APIRouter()
@@ -89,6 +90,15 @@ def report_markdown(review_id: int, download: bool = False, db: Session = Depend
     review = _owned_or_404(db, user, review_id)
     headers = {"Content-Disposition": f'attachment; filename="{_filename(review, "md")}"'} if download else None
     return PlainTextResponse(reports.markdown_report(review), media_type="text/markdown; charset=utf-8", headers=headers)
+
+
+@router.get("/{review_id}/report.sarif")
+def report_sarif(review_id: int, download: bool = False, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    review = _owned_or_404(db, user, review_id)
+    findings = [{c: getattr(f, c) for c in ("rule_id", "title", "message", "category", "severity", "file_path", "line",
+                                             "end_line", "suggestion", "source")} for f in review.findings if f.status == "open"]
+    headers = {"Content-Disposition": f'attachment; filename="{_filename(review, "sarif")}"'} if download else None
+    return JSONResponse(to_sarif(findings), media_type="application/sarif+json", headers=headers)
 
 
 @router.get("/{review_id}/report.html", response_class=HTMLResponse)

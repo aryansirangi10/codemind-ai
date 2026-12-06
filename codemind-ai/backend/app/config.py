@@ -12,7 +12,7 @@ DATA_DIR = BACKEND_DIR / "data"
 
 log = logging.getLogger("codemind.config")
 
-APP_VERSION = "2.0.0"
+from app import __version__ as APP_VERSION  # noqa: E402
 
 
 class Settings(BaseSettings):
@@ -42,6 +42,9 @@ class Settings(BaseSettings):
     OPENAI_BASE_URL: str = "https://api.openai.com/v1"
     OPENROUTER_API_KEY: Optional[str] = None
     GEMINI_API_KEY: Optional[str] = None
+
+    # Optional: raises the GitHub API rate limit for repository imports (60/h -> 5000/h)
+    GITHUB_TOKEN: Optional[str] = None
 
     # Limits
     MAX_FILES_PER_REVIEW: int = 25

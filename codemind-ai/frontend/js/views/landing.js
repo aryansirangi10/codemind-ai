@@ -5,9 +5,9 @@ import { createEditor } from "../ui/editor.js";
 import { $, $$, el, esc, langFromPath, on, prefersReducedMotion, sleep, spotlight } from "../ui/dom.js";
 import { highlight } from "../ui/highlight.js";
 import { icon } from "../ui/icons.js";
-import { countUp, magnetic, reveal, scramble, splitWords, tilt, typewriter } from "../ui/motion.js";
-import { toastError } from "../ui/overlay.js";
-import { findingList, scoreHeader, scoreRing } from "../ui/results.js";
+import { confetti, countUp, magnetic, reveal, scramble, splitWords, tilt, typewriter } from "../ui/motion.js";
+import { toast, toastError } from "../ui/overlay.js";
+import { deltaBanner, findingList, scoreHeader, scoreRing } from "../ui/results.js";
 
 const LANGS = ["Python", "JavaScript", "TypeScript", "Java", "Go", "PHP", "Ruby", "C#", "Kotlin", "Rust", "Swift", "C / C++"];
 const FALLBACK_HITS = [
@@ -19,11 +19,11 @@ const FALLBACK_HITS = [
 
 const FEATURES = [
   ["code", "AST-precise detection", "Python is parsed into a real syntax tree, so findings point at the exact call and line, not a regex guess. 12 other languages use tuned pattern and structure rules."],
-  ["wrench", "Fixes you can paste", "SQL injections are rewritten into parameterized queries, secrets moved to env vars, swallowed errors given proper handling. Copy and ship."],
+  ["wand", "One-click auto-fix", "Apply one fix or all of them and watch the score climb. Every patch is verified to keep your file valid, and Cmd+Z undoes it."],
   ["gauge", "Explainable scoring", "Five weighted categories, severity gates and a written reason for every cap. You always know why a file got its grade."],
   ["sparkles", "Optional AI reviewer", "Add an OpenAI, OpenRouter or Gemini key and an LLM looks for logic bugs the rules can't see. Static results never depend on it."],
-  ["history", "History and triage", "Every review is saved per project. Resolve or ignore findings and watch the trend line climb as you fix things."],
-  ["chat", "Reports and assistant", "Export polished Markdown or HTML reports, or ask the assistant what to fix first and why it matters."],
+  ["git", "Review any GitHub repo", "Paste a public repository URL and CodeMind pulls in its most relevant source files, skipping vendored and generated code."],
+  ["history", "History, triage, reports", "Reviews are saved per project. Resolve or ignore findings, export Markdown, HTML or SARIF, and ask the assistant what to fix first."],
 ];
 
 export function renderLanding(root) {
@@ -36,7 +36,7 @@ export function renderLanding(root) {
       <header class="l-nav">
         <a href="#/" class="brand-link">${brandMark()}<span>CodeMind<span class="muted"> AI</span></span></a>
         <nav class="l-links">
-          <a href="#features" data-scroll>Features</a><a href="#how" data-scroll>How it works</a><a href="#demo" data-scroll>Live demo</a>
+          <a href="#features" data-scroll>Features</a><a href="#how" data-scroll>How it works</a><a href="#cli" data-scroll>CLI</a><a href="#demo" data-scroll>Live demo</a>
         </nav>
         <div class="row gap-6">
           ${loggedIn ? `<a class="btn btn-primary btn-sm" href="#/app">Open dashboard ${icon("arrowRight")}</a>`
@@ -46,7 +46,7 @@ export function renderLanding(root) {
 
       <section class="hero">
         <div class="hero-copy">
-          <a class="pill" href="#demo" data-scroll><span class="live-dot"></span><span class="pill-text">v2.0 · <b data-rule-count>38</b> rules · 12 languages</span>${icon("arrowRight")}</a>
+          <a class="pill" href="#demo" data-scroll><span class="live-dot"></span><span class="pill-text">New in v2.1 · <b>one-click auto-fix</b> for <b data-autofix-count>21</b> rules</span>${icon("arrowRight")}</a>
           <h1 class="hero-title display">Catch the bug before it <span class="grad-text">ships.</span></h1>
           <p class="hero-sub">CodeMind finds <span class="type-wrap"><span class="type-target">SQL injection</span><span class="caret"></span></span><br class="br-md"> in milliseconds, explains why it matters, and hands you the fix.</p>
           <div class="hero-cta">
@@ -118,6 +118,26 @@ export function renderLanding(root) {
         </div>
       </section>
 
+      <section id="cli" class="section container">
+        <div class="cli-grid">
+          <div data-reveal>
+            <span class="eyebrow">${icon("code")} CLI and CI</span>
+            <h2 class="display cli-title">Same engine, <span class="grad-text">in your terminal</span></h2>
+            <p class="muted">Scan a whole project, apply every safe fix in place, or fail the build when a serious issue lands. The CLI uses only Python's standard library.</p>
+            <ul class="cli-points">
+              <li>${icon("check")}<span><code>--fix</code> applies verified patches to your files</span></li>
+              <li>${icon("check")}<span>Exit codes for CI with <code>--fail-on high</code></span></li>
+              <li>${icon("check")}<span>SARIF output for GitHub code scanning</span></li>
+              <li>${icon("check")}<span><code># codemind: ignore[SEC005]</code> to suppress a line</span></li>
+            </ul>
+          </div>
+          <div class="terminal" data-reveal style="--d:120ms" aria-label="Example terminal session">
+            <div class="window-bar"><span class="lights"><i></i><i></i><i></i></span><span class="window-file">zsh: ~/shop</span></div>
+            <pre class="terminal-body" data-terminal></pre>
+          </div>
+        </div>
+      </section>
+
       <section id="demo" class="section container">
         <div class="section-head" data-reveal>
           <span class="eyebrow"><span class="live-dot"></span> Live, no account needed</span>
@@ -177,6 +197,10 @@ export function renderLanding(root) {
   window.addEventListener("scroll", onScroll, { passive: true });
   cleanups.push(() => window.removeEventListener("scroll", onScroll));
 
+  const term = $(".terminal", root);
+  term.addEventListener("revealed", () => runTerminal(term), { once: true });
+  if (term.classList.contains("in")) runTerminal(term);
+
   // Steps connector draws when revealed.
   $(".steps", root).addEventListener("revealed", (e) => e.currentTarget.classList.add("drawn"));
 
@@ -185,6 +209,41 @@ export function renderLanding(root) {
   initStats(root);
   initDemo(root);
   return () => cleanups.forEach((fn) => fn && fn());
+}
+
+const TERMINAL = [
+  ["cmd", "./codemind scan src/"],
+  ["out", "<b>src/db.py</b>"],
+  ["out", "     3  <span class='t-high'>high    </span>  <span class='t-dim'>SEC005</span>  Hardcoded secret  <span class='t-good'>[auto-fix]</span>"],
+  ["out", "     8  <span class='t-crit'>critical</span>  <span class='t-dim'>SEC002</span>  SQL injection     <span class='t-good'>[auto-fix]</span>"],
+  ["out", "     9  <span class='t-crit'>critical</span>  <span class='t-dim'>SEC001</span>  Dynamic code exec <span class='t-good'>[auto-fix]</span>"],
+  ["out", "<b>Health 45/100 (grade F)</b>  ·  2 critical, 1 high"],
+  ["out", "<span class='t-good'>3 issues can be fixed automatically: re-run with --fix</span>"],
+  ["cmd", "./codemind scan src/ --fix"],
+  ["out", "<span class='t-good'>fixed 3 issue(s) in src/db.py</span>"],
+  ["out", "<b>Health 98/100 (grade A)</b>  ·  no issues"],
+  ["cmd", ""],
+];
+
+async function runTerminal(term) {
+  const body = $("[data-terminal]", term);
+  const reduced = prefersReducedMotion();
+  body.innerHTML = "";
+  for (const [kind, text] of TERMINAL) {
+    if (!term.isConnected) return;
+    const line = document.createElement("div");
+    line.className = `t-line t-${kind}`;
+    body.appendChild(line);
+    if (kind === "cmd") {
+      line.innerHTML = `<span class="t-prompt">$</span> <span class="t-typed"></span><span class="caret"></span>`;
+      const typed = line.querySelector(".t-typed");
+      for (const ch of text) { typed.textContent += ch; if (!reduced) await sleep(38 + Math.random() * 40); }
+      if (text) { await sleep(reduced ? 0 : 380); line.querySelector(".caret").remove(); }
+    } else {
+      line.innerHTML = text;
+      if (!reduced) await sleep(130);
+    }
+  }
 }
 
 function stat(attr, value, label, key) {
@@ -208,6 +267,7 @@ async function initStats(root) {
   try {
     const { rules } = await api.rules();
     $$("[data-rule-count]", root).forEach((n) => { n.textContent = rules.length; });
+    $$("[data-autofix-count]", root).forEach((n) => { n.textContent = rules.filter((r) => r.autofix).length; });
     const big = $("[data-rule-count-big]", root);
     const run = () => countUp(big, rules.length, { duration: 1500 });
     statsSection.classList.contains("live") ? run() : new IntersectionObserver((en, o) => { if (en.some((x) => x.isIntersecting)) { o.disconnect(); run(); } }, { threshold: 0.4 }).observe(statsSection);
@@ -216,11 +276,17 @@ async function initStats(root) {
 
 function runHero(root) {
   const code = $(".window-code", root);
-  const lines = LANDING_SAMPLE.code.replace(/\n$/, "").split("\n");
-  code.innerHTML = lines.map((l, i) => `<div class="wl" data-line="${i + 1}"><span class="wl-n">${i + 1}</span><span class="wl-c">${highlight(l, "python") || " "}</span></div>`).join("");
+  const original = LANDING_SAMPLE.code.replace(/\n$/, "");
   let hits = FALLBACK_HITS;
-  let score = 45;
+  let score = 45, grade = "F", crit = 2;
+  let fixed = null; // { code, score, grade }
   let stopped = false;
+
+  const renderCode = (text, changed = new Set()) => {
+    code.innerHTML = text.split("\n").map((l, i) =>
+      `<div class="wl${changed.has(i) ? " fixed" : ""}" data-line="${i + 1}"><span class="wl-n">${i + 1}</span><span class="wl-c">${highlight(l, "python") || " "}</span></div>`).join("");
+  };
+  renderCode(original);
 
   api.analyze(LANDING_SAMPLE.code, LANDING_SAMPLE.path).then((res) => {
     const seen = new Set();
@@ -228,13 +294,13 @@ function runHero(root) {
       .slice(0, 5).map((f) => ({ line: f.line, title: f.title, severity: f.severity }));
     if (real.length) hits = real.sort((a, b) => a.line - b.line);
     score = res.scores.overall;
+    grade = res.scores.grade;
+    crit = res.findings.filter((f) => f.severity === "critical").length;
     const ms = $("[data-scan-ms]", root);
     if (ms) ms.textContent = Math.max(1, res.duration_ms);
-    const crit = res.findings.filter((f) => f.severity === "critical").length;
-    const note = $(".fs-note", root);
-    if (note) note.textContent = `${crit} critical issue${crit === 1 ? "" : "s"}`;
-    const grade = $(".fs-grade", root);
-    if (grade) grade.textContent = res.scores.grade;
+  }).catch(() => {});
+  api.fix(LANDING_SAMPLE.code, LANDING_SAMPLE.path).then((res) => {
+    if (res.changed) fixed = { code: res.code.replace(/\n$/, ""), score: res.score_after, grade: res.grade_after, count: res.applied.length };
   }).catch(() => {});
 
   const win = $(".window", root);
@@ -242,32 +308,39 @@ function runHero(root) {
   const status = $(".status-text", root);
   const scoreCard = $(".float-score", root);
   const fixCard = $(".float-fix", root);
-
   const alive = () => !stopped && win.isConnected;
+  const setScore = (value, g, note) => {
+    const ringHost = $(".fs-ring", root);
+    ringHost.innerHTML = "";
+    ringHost.appendChild(scoreRing(value, { size: 64, stroke: 6, label: "" }));
+    const gradeEl = $(".fs-grade", root);
+    gradeEl.textContent = g;
+    gradeEl.style.color = `var(--grade-${g.toLowerCase()})`;
+    $(".fs-note", root).textContent = note;
+  };
+
   async function cycle() {
     while (alive()) {
-      win.classList.remove("done");
-      $$(".wl", code).forEach((n) => { n.className = "wl"; n.querySelector(".wl-tag")?.remove(); });
+      win.classList.remove("done", "fixed-state");
+      renderCode(original);
       scoreCard.classList.remove("show");
       fixCard.classList.remove("show");
       status.textContent = "Scanning…";
       await sleep(500);
       if (!alive()) return;
       win.classList.add("scanning");
-      const total = lines.length;
+      const lines = original.split("\n").length;
       const reduced = prefersReducedMotion();
-      for (let i = 1; i <= total; i++) {
+      for (let i = 1; i <= lines; i++) {
         if (!alive()) return;
         scan.style.transform = `translateY(${(i - 1) * 21}px)`;
         const hit = hits.find((h) => h.line === i);
-        if (hit) {
-          const row = $(`.wl[data-line="${i}"]`, code);
-          if (row) {
-            row.classList.add("hit", `hit-${hit.severity}`);
-            const tag = el(`<span class="wl-tag sev-${hit.severity}"><span class="dot" style="--c:var(--sev-${hit.severity})"></span><span></span></span>`);
-            row.appendChild(tag);
-            scramble(tag.lastElementChild, hit.title, { duration: 500 });
-          }
+        const row = hit && $(`.wl[data-line="${i}"]`, code);
+        if (row) {
+          row.classList.add("hit", `hit-${hit.severity}`);
+          const tag = el(`<span class="wl-tag sev-${hit.severity}"><span class="dot" style="--c:var(--sev-${hit.severity})"></span><span></span></span>`);
+          row.appendChild(tag);
+          scramble(tag.lastElementChild, hit.title, { duration: 500 });
         }
         await sleep(reduced ? 0 : 110);
       }
@@ -275,13 +348,30 @@ function runHero(root) {
       win.classList.remove("scanning");
       win.classList.add("done");
       status.textContent = `${hits.length} issues found`;
-      const ringHost = $(".fs-ring", root);
-      ringHost.innerHTML = "";
-      ringHost.appendChild(scoreRing(score, { size: 64, stroke: 6, label: "" }));
+      setScore(score, grade, `${crit} critical issue${crit === 1 ? "" : "s"}`);
       scoreCard.classList.add("show");
       await sleep(500);
       if (!alive()) return;
       fixCard.classList.add("show");
+      await sleep(reduced ? 300 : 2200);
+      if (!alive()) return;
+
+      if (fixed) {
+        // Apply the real auto-fixes: code morphs, changed lines glow, score climbs.
+        status.textContent = `Applying ${fixed.count} fixes…`;
+        fixCard.classList.remove("show");
+        code.classList.add("morph-out");
+        await sleep(reduced ? 0 : 320);
+        if (!alive()) return;
+        const before = new Set(original.split("\n"));
+        const changed = new Set(fixed.code.split("\n").map((l, i) => (before.has(l) ? -1 : i)).filter((i) => i >= 0));
+        renderCode(fixed.code, changed);
+        code.classList.remove("morph-out");
+        win.classList.remove("done");
+        win.classList.add("fixed-state");
+        status.textContent = `Fixed · grade ${fixed.grade}`;
+        setScore(fixed.score, fixed.grade, "0 critical issues");
+      }
       await sleep(reduced ? 60000 : 5200);
     }
   }
@@ -302,9 +392,23 @@ function initDemo(root) {
     editor.setValue(sample.code, langFromPath(sample.path));
     run();
   });
-  runBtn.addEventListener("click", run);
+  runBtn.addEventListener("click", () => run());
+  let last = null; // { code, scores } of the last analysis, so patches line up
 
-  async function run() {
+  async function applyFixes(list) {
+    if (!last || editor.value !== last.code) {
+      toast("The code changed", { body: "Press Analyze again, then apply fixes.", type: "error" });
+      return;
+    }
+    try {
+      const res = await api.fix(last.code, sample.path, list.map((f, i) => ({ id: String(i), edits: f.patch })));
+      if (!res.changed) { toast("Nothing could be applied", { type: "error" }); return; }
+      editor.replaceAll(res.code);
+      await run({ afterFix: { prev: { overall: last.scores.overall, grade: last.scores.grade }, fixed: res.applied.length } });
+    } catch (err) { toastError(err, "Couldn't apply fixes"); }
+  }
+
+  async function run(options = {}) {
     runBtn.classList.add("is-loading");
     editor.setScanning(true);
     const started = performance.now();
@@ -312,7 +416,14 @@ function initDemo(root) {
       const res = await api.analyze(editor.value, sample.path);
       await sleep(Math.max(0, 650 - (performance.now() - started)));
       const review = { scores: res.scores, findings: res.findings };
+      const analyzedCode = editor.value;
+      last = { code: analyzedCode, scores: res.scores };
       results.innerHTML = "";
+      if (options.afterFix) {
+        const banner = deltaBanner(options.afterFix.prev, res.scores, options.afterFix.fixed);
+        results.appendChild(banner);
+        if ("FDCBA".indexOf(res.scores.grade) > "FDCBA".indexOf(options.afterFix.prev.grade)) setTimeout(() => confetti(banner.querySelector(".grade-lg")), 350);
+      }
       const head = scoreHeader(review);
       head.classList.add("demo-score");
       results.appendChild(head);
@@ -321,6 +432,9 @@ function initDemo(root) {
       results.appendChild(findingList(res.findings, {
         languageOf: () => langFromPath(sample.path),
         onLocate: (_, line) => editor.revealLine(line),
+        sourceOf: () => analyzedCode,
+        onApply: (f) => applyFixes([f]),
+        onApplyAll: (list) => applyFixes(list),
       }));
       editor.setMarkers(res.findings.map((f) => ({ line: f.line, severity: f.severity })));
       results.scrollTop = 0;

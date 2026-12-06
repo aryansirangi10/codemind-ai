@@ -231,3 +231,6 @@
 @media (max-width: 900px) { .settings-grid { grid-template-columns: minmax(0, 1fr); } }
 
 svg.inline-ico { display: inline-block; width: 13px; height: 13px; vertical-align: -2px; }
+.cmd-row { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; border-radius: 9px; background: var(--code-bg); border: 1px solid var(--line); }
+.cmd-row code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; font-size: 12.5px; }
+.shortcuts .kv span:first-child { color: var(--ink-2); }

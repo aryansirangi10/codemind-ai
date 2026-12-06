@@ -66,6 +66,8 @@ export const prefs = {
   set lastProject(id) { write("cm_last_project", id); },
   get studioDraft() { return read("cm_studio_draft"); },
   set studioDraft(v) { write("cm_studio_draft", v); },
+  get studioCompare() { return read("cm_studio_compare"); },
+  set studioCompare(v) { write("cm_studio_compare", v); },
   get useAI() { return read("cm_use_ai", true); },
   set useAI(v) { write("cm_use_ai", v); },
 };

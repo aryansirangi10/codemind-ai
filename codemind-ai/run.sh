@@ -36,8 +36,12 @@ if [ "${1:-}" = "--test" ]; then
   exec "$VENV/bin/python" -m pytest -q
 fi
 
-if lsof -ti:"$PORT" >/dev/null 2>&1; then
-  die "Port $PORT is already in use. Stop that process or run: PORT=8200 ./run.sh"
+# Only a process *listening* on the port is a conflict; open browser/editor connections to it are not.
+if lsof -nP -iTCP:"$PORT" -sTCP:LISTEN -t >/dev/null 2>&1; then
+  if curl -s --max-time 2 "http://127.0.0.1:$PORT/api/v1/health" | grep -q '"version"'; then
+    die "CodeMind is already running on http://localhost:$PORT (open it in your browser, or stop it first)."
+  fi
+  die "Port $PORT is already in use by another program. Run on another port: PORT=8200 ./run.sh"
 fi
 
 URL="http://localhost:$PORT"

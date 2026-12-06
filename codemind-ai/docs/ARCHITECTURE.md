@@ -55,6 +55,34 @@ gates           : any critical → overall ≤ 45 (F); any high → overall ≤ 
 
 The exponential curve gives diminishing penalties: score never goes negative, and the 10th low-severity issue costs less than the 1st. The gates encode a product rule: code with a critical vulnerability cannot get a passing grade, however clean the rest is. Each applied gate adds a sentence to `score_notes`, which the UI shows.
 
+### Auto-fix (`analysis/fixes.py`)
+
+A finding can carry a `patch`: a list of line edits against the original file. Each edit is `{"start", "end", "text"}`:
+
+- `start <= end`: replace those lines with `text`
+- `end == start - 1`: insert `text` before line `start`
+- `text: null`: delete the lines
+
+**Generating patches.** The Python visitor rewrites the *exact source span* of an AST node and keeps the rest of the line, so comments and formatting outside the fix are untouched. `off()` converts AST byte offsets into character offsets, so lines containing non-ASCII text patch correctly. `rewrite()` swaps inner nodes inside an outer node, for example `shell=True` → `False` while the command is wrapped in `shlex.split(...)`. `ensure_import()` inserts `import os` / `import ast` after any docstring and `__future__` imports, and only if the module isn't already imported. JavaScript patches are whole-line rewrites with guards: no `==` change if one sits inside a string, no `console.log` deletion that would leave an empty block.
+
+**Applying patches safely.** `apply_fixes()` accepts several fixes and:
+1. Rejects malformed edits.
+2. Skips any fix that overlaps one already accepted. Identical inserts, such as the same import requested twice, are de-duplicated.
+3. Applies edits bottom-up, so earlier line numbers stay valid.
+4. For Python, re-parses the result with `ast.parse` and drops any fix that would break the file.
+
+Every patch is validated once when the finding is created, so the UI never offers a fix that fails. `fix_all()` runs up to four analyze → apply passes, so fixes that overlapped in the first pass (e.g. `verify=False` and a missing `timeout=` on the same call) still land. On the vulnerable sample this takes the score from 45 (F) to 98 (A).
+
+**Suppressions.** `# codemind: ignore` or `// codemind: ignore[SEC005, REL009]` on the flagged line, or alone on the line above, removes matching findings. `codemind: ignore-file` in the first five lines removes all findings in that file. Suppressed counts appear in stats and the summary.
+
+### CLI (`app/cli.py`)
+
+The engine, auto-fix and SARIF modules import only the standard library, so the CLI runs on any Python 3.9+ without installing anything. `scan` walks directories (skipping `node_modules`, `vendor`, `dist`, virtualenvs and hidden folders), prints a grouped report and exits with status 1 when a finding is at or above `--fail-on`. `--fix` applies `fix_all()` to each file in place. `--format sarif` emits SARIF 2.1.0 with rule metadata, CWE tags and `security-severity` scores for GitHub code scanning.
+
+### GitHub import (`services/github.py`)
+
+The repo URL is parsed with a strict pattern for owner, repo, ref and path. Requests go only to `api.github.com` (repo info, recursive tree) and `raw.githubusercontent.com` (file contents), so the endpoint can't be used to make the server fetch arbitrary URLs. Files are filtered by supported extension, vendored and generated paths are skipped, and the 25-file and size limits apply. Non-test, shallower and larger source files are preferred. Downloads run in parallel and the endpoint is rate limited per user.
+
 ## 2. The optional AI layer (`services/llm.py`)
 
 - **Providers.** OpenAI-compatible (`OPENAI_BASE_URL`), OpenRouter and Gemini, selected from whichever key is set. Each has a configurable model.
@@ -82,7 +110,7 @@ No framework and no build step: native ES modules served as static files, with `
 | `js/store.js` | Session, preferences (theme, motion, studio draft) and a tiny event bus |
 | `js/ui/editor.js` | Code editor: a native `<textarea>` (so undo, IME and accessibility work) layered over a syntax-highlighted `<pre>`, plus gutter markers, severity line bands, smart indent and a scan-beam animation |
 | `js/ui/highlight.js` | Single-pass tokenizer for 15 languages, including multi-line strings and comments |
-| `js/ui/results.js` | Score ring, category meters, and the filterable, expandable finding list with copy-fix and triage |
+| `js/ui/results.js` | Score ring, category meters, the filterable finding list with diff previews, Apply / Fix all and triage, and the before/after score banner |
 | `js/ui/charts.js` | SVG trend chart (crosshair, keyboard navigation, table view) and labelled severity bars |
 | `js/ui/motion.js` | Scroll reveal, count-up, magnetic buttons, 3D tilt, typewriter, word-split and text scramble |
 | `js/views/*` | One module per page: landing, auth, dashboard, studio, reviews, review detail, projects, assistant, rules, settings |
@@ -96,3 +124,4 @@ No framework and no build step: native ES modules served as static files, with `
 - `test_analysis.py`: rule precision, including negative cases (parameterized SQL, literal `innerHTML` and secret-like names must *not* be flagged), plus auto-fix output and scoring gates.
 - `test_api.py`: auth, bypass rejection, rate limiting, review lifecycle, validation and limits, cross-user isolation, reports, insights and the assistant.
 - `test_ai_layer.py`: a mocked provider checks validation, merging and failure fallback.
+- `test_fixes.py`: the patch engine (insert, replace and delete ordering, overlap rejection, syntax-breaking fixes refused), per-rule patches including non-ASCII lines and trailing commas, multi-pass `fix_all`, suppressions, the `/fix` and SARIF endpoints, GitHub import against a mocked GitHub (filtering, prioritization, host lock-down, URL rejection), and the CLI (exit codes, SARIF, `--fix`).

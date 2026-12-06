@@ -146,6 +146,19 @@ export function createEditor({ value = "", language = "text", readonly = false, 
       scroller.scrollLeft = 0;
     },
     setLanguage(language) { lang = language; render(); },
+    /** Replace the whole text as one undoable edit (Cmd/Ctrl+Z restores the previous code). */
+    replaceAll(text) {
+      if (readonly) { this.setValue(text); return; }
+      input.focus({ preventScroll: true });
+      input.select();
+      if (!document.execCommand("insertText", false, text)) {
+        input.value = text;
+        input.dispatchEvent(new Event("input"));
+      }
+      markers = [];
+      renderBands();
+      render();
+    },
     setMarkers(list) { markers = list || []; renderBands(); renderGutter(); },
     revealLine(line, flash = true) {
       const lh = lineHeight();

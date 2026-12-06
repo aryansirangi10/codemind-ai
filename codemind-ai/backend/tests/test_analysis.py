@@ -138,3 +138,19 @@ def test_findings_sorted_by_severity():
     code = "# TODO later\ndef f(x):\n    return eval(x)\n"
     sev = [f.severity for f in analyze_files([("m.py", code)]).findings]
     assert sev == sorted(sev, key=["critical", "high", "medium", "low", "info"].index)
+
+
+def test_swallowed_exception_severity_depends_on_breadth():
+    sev = lambda handler: first(f"def f():\n    try:\n        g()\n    {handler}:\n        pass\n", "REL003").severity
+    assert (sev("except"), sev("except Exception"), sev("except ValueError")) == ("high", "medium", "low")
+
+
+def test_newer_python_syntax_is_not_a_critical_error():
+    import sys
+    code = "def f(cmd):\n    match cmd:\n        case 'go':\n            return 1\n"
+    findings = analyze_files([("m.py", code)]).findings
+    if sys.version_info >= (3, 10):
+        assert not any(f.rule_id == "REL001" for f in findings)  # parses natively
+    else:
+        f = next(f for f in findings if f.rule_id == "REL001")
+        assert f.severity == "info" and "newer than Python" in f.message

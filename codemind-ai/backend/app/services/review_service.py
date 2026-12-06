@@ -114,7 +114,7 @@ def _drop_overlaps(ai: List[Finding], static: List[Finding]) -> List[Finding]:
 def _finding_columns(f: Finding) -> Dict:
     d = f.to_dict()
     return {k: d[k] for k in ("rule_id", "title", "message", "category", "severity", "file_path", "line", "end_line",
-                              "snippet", "suggestion", "fix_code", "cwe", "owasp", "confidence", "source")}
+                              "snippet", "suggestion", "fix_code", "cwe", "owasp", "confidence", "source", "patch")}
 
 
 # ------------------------------------------------------------ serializers

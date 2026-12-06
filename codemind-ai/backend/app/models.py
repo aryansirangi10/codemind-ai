@@ -101,6 +101,7 @@ class ReviewFinding(Base):
     confidence = Column(String(16), nullable=False, default="high")
     source = Column(String(16), nullable=False, default="static")
     status = Column(String(16), nullable=False, default="open")  # open | resolved | ignored
+    patch = Column(JSON, nullable=True)  # machine-applicable fix, see analysis/fixes.py
 
     review = relationship("Review", back_populates="findings")
 

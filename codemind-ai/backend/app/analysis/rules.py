@@ -173,18 +173,23 @@ _RULES: List[Rule] = [
 
 RULES: Dict[str, Rule] = {rule.id: rule for rule in _RULES}
 
+# Rules that can emit a machine-applicable patch (in at least one language / common form).
+AUTOFIX_RULES = {"SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "SEC006", "SEC007", "SEC008", "SEC009", "SEC010",
+                 "SEC014", "REL002", "REL003", "REL004", "REL005", "REL006", "REL007", "REL009", "REL010",
+                 "MNT008", "MNT009"}
+
 
 def get_rule(rule_id: str) -> Rule:
     return RULES[rule_id]
 
 
 def catalog() -> List[Dict]:
-    return [rule.to_dict() for rule in _RULES]
+    return [{**rule.to_dict(), "autofix": rule.id in AUTOFIX_RULES} for rule in _RULES]
 
 
 def make_finding(rule_id: str, source, line: int, message: str = None, end_line: int = None,
                  suggestion: str = None, fix_code: str = None, confidence: str = "high",
-                 severity: str = None):
+                 severity: str = None, patch=None):
     """Build a Finding for `rule_id` anchored at `line` of `source` (a SourceFile)."""
     from app.analysis.base import Finding
 
@@ -205,4 +210,5 @@ def make_finding(rule_id: str, source, line: int, message: str = None, end_line:
         cwe=rule.cwe,
         owasp=rule.owasp,
         confidence=confidence,
+        patch=patch,
     )

@@ -46,7 +46,7 @@ export async function renderDashboard(page) {
       <div class="kpis stagger">
         ${kpi("gauge", "Average health", `<span data-count="${t.avg_score}">0</span><small>/100</small>`, t.score_delta == null ? "Across all reviews" : deltaHtml(t.score_delta, "vs previous 5"), "Mean overall score across every review.")}
         ${kpi("history", "Reviews", `<span data-count="${t.reviews}">0</span>`, `${plural(t.projects, "project")} · ${fmtNum(t.lines_analyzed)} lines`, "Total reviews you have run.")}
-        ${kpi("target", "Open findings", `<span data-count="${t.open_findings}">0</span>`, `${t.resolved_findings} resolved`, "Findings not yet resolved or ignored.")}
+        ${kpi("target", "Open findings", `<span data-count="${t.open_findings}">0</span>`, t.fixable_open ? `<span class="delta up">${icon("wand")}${t.fixable_open}</span> auto-fixable · ${t.resolved_findings} resolved` : `${t.resolved_findings} resolved`, "Findings not yet resolved or ignored. Auto-fixable ones can be fixed in one click.")}
         ${kpi("alert", "Critical open", `<span data-count="${t.critical_open}" style="color:${t.critical_open ? "var(--sev-critical)" : "inherit"}">0</span>`, t.critical_open ? "Fix before shipping" : "All clear", "Critical findings block a passing grade.")}
       </div>
       <div class="dash-grid">

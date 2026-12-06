@@ -76,6 +76,9 @@ export const api = {
   health: () => request("/health", { auth: false, timeout: 6000 }),
   rules: () => request("/rules", { auth: false }),
   analyze: (code, file_name) => request("/analyze", { method: "POST", body: { code, file_name }, auth: false }),
+  /** Apply specific fixes ([{id, edits}]) or, with fixes omitted, every safe fix. */
+  fix: (code, file_name, fixes) => request("/fix", { method: "POST", body: { code, file_name, ...(fixes ? { fixes } : {}) }, auth: false }),
+  importGithub: (url, path) => request("/import/github", { method: "POST", body: { url, path: path || null }, timeout: 60000 }),
 
   login: (email, password) => request("/auth/login", { method: "POST", form: { username: email, password }, auth: false }),
   register: (data) => request("/auth/register", { method: "POST", body: data, auth: false }),

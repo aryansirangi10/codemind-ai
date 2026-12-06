@@ -138,3 +138,24 @@ export function scramble(node, finalText, { duration = 900 } = {}) {
   };
   requestAnimationFrame(step);
 }
+
+/** Celebratory particle burst from an element (skipped under reduced motion). */
+export function confetti(origin, { count = 70 } = {}) {
+  if (prefersReducedMotion() || !origin) return;
+  const r = origin.getBoundingClientRect();
+  const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+  const colors = ["#ff5a4f", "#7c5cff", "#22d3ee", "#22c55e", "#fab219", "#ec4899"];
+  const layer = document.createElement("div");
+  layer.className = "confetti-layer";
+  document.body.appendChild(layer);
+  for (let i = 0; i < count; i++) {
+    const p = document.createElement("i");
+    const angle = Math.random() * Math.PI * 2;
+    const speed = 160 + Math.random() * 260;
+    p.style.cssText = `left:${cx}px;top:${cy}px;background:${colors[i % colors.length]};` +
+      `--dx:${Math.cos(angle) * speed}px;--dy:${Math.sin(angle) * speed - 120}px;--rot:${Math.random() * 720 - 360}deg;` +
+      `animation-delay:${Math.random() * 80}ms;width:${5 + Math.random() * 5}px;height:${8 + Math.random() * 6}px`;
+    layer.appendChild(p);
+  }
+  setTimeout(() => layer.remove(), 1700);
+}

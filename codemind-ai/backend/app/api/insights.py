@@ -24,7 +24,7 @@ def overview(project_id: Optional[int] = None, db: Session = Depends(get_db), us
     project_count = db.query(Project).filter(Project.owner_id == user.id).count()
 
     severity, category, rules, languages = Counter(), Counter(), Counter(), Counter()
-    open_total = resolved_total = 0
+    open_total = resolved_total = fixable_open = 0
     for r in reviews:
         languages[r.language] += 1
         for f in r.findings:
@@ -34,6 +34,7 @@ def overview(project_id: Optional[int] = None, db: Session = Depends(get_db), us
                 resolved_total += 1
                 continue
             open_total += 1
+            fixable_open += 1 if f.patch else 0
             severity[f.severity] += 1
             category[f.category] += 1
             rules[f.rule_id] += 1
@@ -59,6 +60,7 @@ def overview(project_id: Optional[int] = None, db: Session = Depends(get_db), us
             "projects": project_count,
             "open_findings": open_total,
             "resolved_findings": resolved_total,
+            "fixable_open": fixable_open,
             "critical_open": severity.get("critical", 0),
             "lines_analyzed": sum((r.stats or {}).get("code_lines", 0) for r in reviews),
             "avg_score": round(sum(scores) / len(scores)) if scores else None,

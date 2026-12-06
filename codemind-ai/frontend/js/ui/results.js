@@ -62,9 +62,35 @@ export function scoreHeader(review) {
 }
 const gradeText = { A: "Excellent. Ship it.", B: "Good, minor polish left.", C: "Fair. Address the high items.", D: "Risky. Several real problems.", F: "Blocked. Critical issues to fix." };
 
-function findingCard(f, { triage, onLocate, index }) {
+/** Render a patch as a compact diff against the original source: removed lines red, added lines green. */
+export function renderDiff(source, patch, lang = "text") {
+  if (!source || !patch?.length) return "";
+  const lines = source.split("\n");
+  const rows = [];
+  const edits = patch.slice().sort((a, b) => a.start - b.start);
+  edits.forEach((ed, i) => {
+    if (i) rows.push(`<div class="dl dl-gap">⋯</div>`);
+    const insert = ed.end === ed.start - 1;
+    const ctx = insert ? ed.start - 1 : ed.start - 1;
+    if (ctx >= 1 && ctx <= lines.length && (insert || ctx < ed.start)) {
+      rows.push(`<div class="dl"><span class="dn">${ctx}</span><span class="ds"> </span><span>${highlight(lines[ctx - 1], lang) || " "}</span></div>`);
+    }
+    if (!insert) {
+      for (let n = ed.start; n <= ed.end; n++) {
+        rows.push(`<div class="dl dl-del"><span class="dn">${n}</span><span class="ds">-</span><span>${highlight(lines[n - 1] ?? "", lang) || " "}</span></div>`);
+      }
+    }
+    if (ed.text !== null && ed.text !== undefined) {
+      ed.text.split("\n").forEach((t) => rows.push(`<div class="dl dl-add"><span class="dn"></span><span class="ds">+</span><span>${highlight(t, lang) || " "}</span></div>`));
+    }
+  });
+  return `<div class="diff">${rows.join("")}</div>`;
+}
+
+function findingCard(f, { triage, index, source, canApply }) {
   const fixable = Boolean(f.fix_code);
   const lang = f.language || "text";
+  const diff = f.patch && (!f.status || f.status === "open") ? renderDiff(source, f.patch, lang) : "";
   return `
     <article class="finding is-${esc(f.status || "open")}" style="--c:var(--sev-${esc(f.severity)})" data-id="${f.id ?? index}" data-index="${index}">
       <button class="finding-head" aria-expanded="false">
@@ -76,7 +102,7 @@ function findingCard(f, { triage, onLocate, index }) {
             <span class="badge badge-mono" data-tip="Rule ${esc(f.rule_id)}${f.source === "ai" ? " (AI reviewer)" : ""}">${esc(f.rule_id)}</span>
             ${f.cwe ? `<span class="badge badge-mono" data-tip="Common Weakness Enumeration">${esc(f.cwe)}</span>` : ""}
             ${f.source === "ai" ? `<span class="badge source-ai">${icon("sparkles")}AI</span>` : ""}
-            ${fixable ? `<span class="badge badge-good">${icon("wrench")}Fix ready</span>` : ""}
+            ${f.patch ? `<span class="badge badge-good" data-tip="CodeMind can apply this fix for you">${icon("wand")}Auto-fix</span>` : fixable ? `<span class="badge badge-good">${icon("wrench")}Fix ready</span>` : ""}
             ${f.status && f.status !== "open" ? `<span class="badge">${esc(f.status)}</span>` : ""}
             <span class="finding-loc" data-locate="${f.line}" data-file="${esc(f.file_path)}" role="link" tabindex="-1" data-tip="Jump to line">${esc(f.file_path)}:${f.line}</span>
           </div>
@@ -87,7 +113,9 @@ function findingCard(f, { triage, onLocate, index }) {
         ${f.owasp ? `<div class="small muted">${icon("shield", "inline-ico")} OWASP ${esc(f.owasp)}</div>` : ""}
         ${f.snippet ? `<div><div class="finding-section-label">Problem</div><pre class="code-block bad">${highlight(f.snippet, lang)}</pre></div>` : ""}
         ${f.suggestion ? `<div><div class="finding-section-label">How to fix</div><p>${esc(f.suggestion)}</p></div>` : ""}
-        ${fixable ? `<div><div class="finding-section-label"><span>Suggested fix</span>
+        ${diff ? `<div><div class="finding-section-label"><span>Auto-fix preview</span>
+            ${canApply ? `<button class="btn btn-primary btn-xs" data-apply>${icon("wand")}Apply fix</button>` : ""}</div>${diff}</div>`
+          : fixable ? `<div><div class="finding-section-label"><span>Suggested fix</span>
             <button class="btn btn-ghost btn-xs" data-copy>${icon("copy")}Copy</button></div>
             <pre class="code-block fix">${highlight(f.fix_code, lang)}</pre></div>` : ""}
         <div class="finding-actions">
@@ -111,6 +139,7 @@ export function findingList(findings, opts = {}) {
   const node = el(`
     <div class="findings">
       <div class="findings-toolbar">
+        <div class="fix-all-bar" data-fix-all hidden></div>
         <div class="row-wrap" data-filter="severity"></div>
         <div class="row-wrap" data-filter="category"></div>
       </div>
@@ -136,7 +165,17 @@ export function findingList(findings, opts = {}) {
       list.innerHTML = `<div class="empty" style="padding:28px">${findings.length ? "No findings match these filters." : `<div class="empty-icon" style="background:var(--good-soft);color:var(--good)">${icon("shieldCheck")}</div><h3>No issues found</h3><p>Every rule passed. This code is clean by CodeMind's standards.</p>`}</div>`;
       return;
     }
-    list.innerHTML = visible.map(([f, i]) => findingCard(f, { triage: Boolean(opts.triage), index: i })).join("");
+    list.innerHTML = visible.map(([f, i]) => findingCard(f, {
+      triage: Boolean(opts.triage), index: i, source: opts.sourceOf?.(f.file_path), canApply: Boolean(opts.onApply),
+    })).join("");
+    const fixAll = node.querySelector("[data-fix-all]");
+    const open = findings.filter((f) => f.patch && (!f.status || f.status === "open"));
+    fixAll.hidden = !(opts.onApplyAll && open.length);
+    if (!fixAll.hidden) {
+      fixAll.innerHTML = `<span class="fix-all-icon">${icon("wand")}</span>
+        <span class="grow"><b>${open.length} issue${open.length === 1 ? "" : "s"} can be fixed automatically</b><span class="small muted">Every fix is verified before it's applied. Undo anytime.</span></span>
+        <button class="btn btn-primary btn-sm" data-apply-all>${icon("wand")}Fix all</button>`;
+    }
     list.classList.remove("stagger");
     void list.offsetWidth;
     if (!prefersReducedMotion()) list.classList.add("stagger");
@@ -151,6 +190,16 @@ export function findingList(findings, opts = {}) {
     head.setAttribute("aria-expanded", String(open));
   });
   on(node, "click", "[data-locate]", (e, b) => { e.stopPropagation(); opts.onLocate?.(b.dataset.file, Number(b.dataset.locate)); });
+  on(node, "click", "[data-apply]", async (e, b) => {
+    const f = findings[Number(b.closest(".finding").dataset.index)];
+    b.classList.add("is-loading");
+    try { await opts.onApply(f); } finally { if (b.isConnected) b.classList.remove("is-loading"); }
+  });
+  on(node, "click", "[data-apply-all]", async (e, b) => {
+    b.classList.add("is-loading");
+    try { await opts.onApplyAll(findings.filter((f) => f.patch && (!f.status || f.status === "open"))); }
+    finally { if (b.isConnected) b.classList.remove("is-loading"); }
+  });
   on(node, "click", "[data-copy]", async (e, b) => {
     const f = findings[Number(b.closest(".finding").dataset.index)];
     if (await copyText(f.fix_code)) {
@@ -182,5 +231,27 @@ export function findingList(findings, opts = {}) {
   // Open the first blocking finding so the most important detail is visible immediately.
   const first = list.querySelector(".finding");
   if (first && ["critical", "high"].includes(findings[Number(first.dataset.index)]?.severity)) first.classList.add("open-state");
+  return node;
+}
+
+/** Before -> after banner shown after fixes are applied. prev/next: {overall, grade} */
+export function deltaBanner(prev, next, fixed) {
+  const delta = next.overall - prev.overall;
+  const up = delta > 0;
+  const node = el(`
+    <div class="delta-banner ${up ? "up" : delta < 0 ? "down" : ""}" role="status">
+      <div class="db-scores">
+        <span class="grade grade-${esc(prev.grade)}">${esc(prev.grade)}</span>
+        <span class="db-num muted">${prev.overall}</span>
+        ${icon("arrowRight")}
+        <span class="grade grade-lg grade-${esc(next.grade)}">${esc(next.grade)}</span>
+        <span class="db-num db-new" style="color:${scoreColorVar(next.overall)}">${prev.overall}</span>
+      </div>
+      <div class="grow">
+        <div class="db-title">${up ? `Health up ${delta} point${delta === 1 ? "" : "s"}` : delta < 0 ? `Health down ${-delta}` : "Score unchanged"}</div>
+        <div class="small muted">${fixed} fix${fixed === 1 ? "" : "es"} applied and re-reviewed${prev.grade !== next.grade ? ` · grade ${esc(prev.grade)} → ${esc(next.grade)}` : ""}.</div>
+      </div>
+    </div>`);
+  requestAnimationFrame(() => countUp(node.querySelector(".db-new"), next.overall, { from: prev.overall, duration: 1200 }));
   return node;
 }

@@ -3,14 +3,15 @@ import { $, el, esc, on } from "./dom.js";
 import { icon } from "./icons.js";
 
 // ------------------------------------------------------------------ toasts
-export function toast(title, { body = "", type = "info", duration = 4200 } = {}) {
+export function toast(title, { body = "", type = "info", duration = 4200, action = null } = {}) {
   const wrap = $("#toasts");
   const iconName = { success: "checkCircle", error: "xCircle", info: "info" }[type] || "info";
   const node = el(`
     <div class="toast toast-${type}" role="${type === "error" ? "alert" : "status"}">
       ${icon(iconName, "toast-icon")}
       <div class="grow"><div class="toast-title">${esc(title)}</div>${body ? `<div class="toast-body">${esc(body)}</div>` : ""}</div>
-      <button class="btn btn-ghost btn-icon btn-xs" aria-label="Dismiss">${icon("x")}</button>
+      ${action ? `<button class="btn btn-sm toast-action">${esc(action.label)}</button>` : ""}
+      <button class="btn btn-ghost btn-icon btn-xs" data-dismiss aria-label="Dismiss">${icon("x")}</button>
       <div class="toast-bar" style="animation-duration:${duration}ms"></div>
     </div>`);
   const close = () => {
@@ -18,12 +19,15 @@ export function toast(title, { body = "", type = "info", duration = 4200 } = {})
     node.classList.add("leaving");
     setTimeout(() => node.remove(), 260);
   };
-  node.querySelector("button").addEventListener("click", close);
+  node.querySelector("[data-dismiss]").addEventListener("click", close);
+  node.querySelector(".toast-action")?.addEventListener("click", () => { close(); action.onClick(); });
   let timer = setTimeout(close, duration);
   node.addEventListener("mouseenter", () => { clearTimeout(timer); node.querySelector(".toast-bar").style.animationPlayState = "paused"; });
-  node.addEventListener("mouseleave", () => { timer = setTimeout(close, 1500); });
+  // Resume with a comfortable delay (layout shifts can fire mouseleave right after a toast appears).
+  node.addEventListener("mouseleave", () => { clearTimeout(timer); timer = setTimeout(close, Math.max(3000, duration / 2)); });
   wrap.appendChild(node);
   while (wrap.children.length > 4) wrap.firstElementChild.remove();
+  return { close };
 }
 export const toastError = (err, title = "Something went wrong") => toast(title, { body: err?.message || String(err), type: "error", duration: 6000 });
 

@@ -6,7 +6,7 @@ How to explain CodeMind AI to interviewers and tech leads. Every claim below is 
 
 ## 1. The 30-second pitch
 
-> "CodeMind AI is a code review tool that finds security, reliability and performance problems in milliseconds and hands you a fix you can paste. The core is a deterministic engine: a Python AST analyzer plus pattern rules for 12 other languages, 38 rules mapped to CWE and OWASP. For SQL injection it doesn't just flag the line. It rewrites the query into a parameterized one from the syntax tree. An optional LLM pass adds logic-level findings, but the static results never depend on it. It's FastAPI with a dependency-free JavaScript frontend, and it has 35 tests, including cross-user data isolation."
+> "CodeMind AI is a code review tool that finds security, reliability and performance problems in milliseconds and fixes most of them in one click. The core is a deterministic engine: a Python AST analyzer plus pattern rules for 12 other languages, 38 rules mapped to CWE and OWASP. Twenty-one rules generate machine-applicable patches from the syntax tree, for example turning SQL injection into a parameterized query, and every patch is re-parsed before it's offered so it can't break the file. The same engine runs as a dependency-free CLI with SARIF output for CI. An optional LLM pass adds logic-level findings, but the static results never depend on it. It's FastAPI with a dependency-free JavaScript frontend, and it has 65 tests, including cross-user data isolation."
 
 ---
 
@@ -32,7 +32,9 @@ How to explain CodeMind AI to interviewers and tech leads. Every claim below is 
 - Designed an explainable scoring model (5 weighted categories, exponential diminishing penalties, severity gates)
   and an optional LLM review layer with schema validation and graceful fallback.
 - Built a dependency-free ES-module SPA with a custom syntax-highlighting editor, SVG charts, command palette and
-  accessible motion design; 35 backend tests cover auth, rate limiting and cross-tenant isolation.
+  accessible motion design; 65 backend tests cover auth, rate limiting and cross-tenant isolation.
+- Built verified one-click auto-fix (AST-span patches, conflict detection, parse validation, multi-pass application)
+  and a stdlib-only CLI with SARIF output and CI exit codes; added GitHub repository import with host lock-down.
 ```
 
 ---
@@ -68,7 +70,13 @@ How to explain CodeMind AI to interviewers and tech leads. Every claim below is 
 > "Precision in the analyzers. A regex that flags `SELECT` plus `+` is easy, but it's wrong too often, and developers stop trusting a tool after a few false positives. Moving Python to AST analysis with taint tracking, then writing negative tests for each rule, is what made the results trustworthy. A close second was regex backtracking: my XSS rule flagged `innerHTML = "<b>static</b>"` because `\s*` backtracked around a negative lookahead. A test caught it."
 
 ### Q10. "What would you do differently?"
-> "The first version had a layered DDD structure that the routes never actually used, plus mock 'AI' text when no key was configured. I rebuilt it around what the product needs: a precise engine, honest labeling of what is static and what is AI, and tests. Next I'd add Alembic for destructive migrations, GitHub PR integration, and per-rule suppression comments."
+> "The first version had a layered DDD structure that the routes never actually used, plus mock 'AI' text when no key was configured. I rebuilt it around what the product needs: a precise engine, honest labeling of what is static and what is AI, and tests. Next I'd add Alembic for destructive migrations and a GitHub App that comments on pull requests."
+
+### Q11. "How do you make sure an automatic fix can't break someone's code?"
+> "Three layers. First, patches are generated from exact AST spans, not regex replacement on text, so only the vulnerable expression changes. I also convert AST byte offsets to character offsets, because otherwise a line with an accented character gets patched in the wrong place; there's a test for that. Second, every Python patch is applied and re-parsed with `ast.parse` before it's offered. If the result doesn't parse, the fix silently disappears instead of shipping a broken file. Third, when several fixes are applied at once, overlapping edits are rejected, edits are applied bottom-up so line numbers stay valid, and the combined result is re-parsed again. In the UI, 'Apply' is refused if you've edited the code since the review, because line numbers would no longer match, and Undo is only offered while the code is exactly as the fix left it."
+
+### Q12. "Tell me about a bug you found in your own code."
+> "Browser testing caught one. After applying a single fix and then 'Fix all', the newest Undo notification closed after 1.5 seconds. It appeared under the cursor, the results re-rendered, and that layout shift fired a mouseleave. The older Undo stayed visible, and clicking it would have restored code from before the later fixes, silently discarding them. I fixed the timing, made each new fix dismiss the previous Undo, and made Undo refuse to run if the code had changed since the fix."
 
 ---
 
@@ -83,7 +91,10 @@ How to explain CodeMind AI to interviewers and tech leads. Every claim below is 
 | AI layer + validation | `backend/app/services/llm.py` |
 | Review orchestration | `backend/app/services/review_service.py` |
 | Auth, JWT, rate limiting | `backend/app/security.py`, `backend/app/deps.py` |
-| Tests (35) | `backend/tests/` |
+| Auto-fix engine (apply, conflicts, validation) | `backend/app/analysis/fixes.py`, `fix_all` in `engine.py` |
+| CLI + SARIF | `backend/app/cli.py`, `backend/app/services/sarif.py` |
+| GitHub import (host lock-down) | `backend/app/services/github.py` |
+| Tests (65) | `backend/tests/` |
 | Editor | `frontend/js/ui/editor.js` |
 | Router / API client | `frontend/js/router.js`, `frontend/js/api.js` |
 | Architecture write-up | `docs/ARCHITECTURE.md` |

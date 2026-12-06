@@ -19,8 +19,8 @@ export async function downloadReport(review, kind, button) {
       if (!win) downloadBlob(blob, `codemind-review-${review.id}-${slug}.html`);
       setTimeout(() => URL.revokeObjectURL(url), 60000);
     } else {
-      downloadBlob(blob, `codemind-review-${review.id}-${slug}.md`);
-      toast("Report downloaded", { type: "success", duration: 2200 });
+      downloadBlob(blob, `codemind-review-${review.id}-${slug}.${kind === "sarif" ? "sarif" : "md"}`);
+      toast(kind === "sarif" ? "SARIF report downloaded" : "Report downloaded", { type: "success", duration: 2200 });
     }
   } catch (err) {
     toastError(err, "Couldn't create the report");
@@ -60,6 +60,8 @@ export async function renderReview(page, { params }) {
           <a class="btn btn-sm" href="#/assistant?review=${review.id}&q=${encodeURIComponent("Summarize this review")}">${icon("chat")}Ask assistant</a>
           <button class="btn btn-sm" data-dl="md">${icon("download")}Markdown</button>
           <button class="btn btn-sm" data-dl="html">${icon("fileText")}HTML report</button>
+          <button class="btn btn-sm" data-dl="sarif" data-tip="SARIF for GitHub code scanning and CI tools">${icon("shield")}SARIF</button>
+          ${review.findings.some((f) => f.patch && f.status === "open") ? `<button class="btn btn-primary btn-sm" data-fix-studio data-tip="Apply every safe fix and re-review in the Studio">${icon("wand")}Fix all in Studio</button>` : ""}
           <button class="btn btn-sm" data-rerun data-tip="Open these files in the studio to edit and re-run">${icon("refresh")}Edit & re-run</button>
           <button class="btn btn-danger btn-icon btn-sm" data-delete aria-label="Delete review" data-tip="Delete review">${icon("trash")}</button>
         </div>
@@ -107,6 +109,7 @@ export async function renderReview(page, { params }) {
   left.appendChild(findingList(review.findings, {
     languageOf: (p) => langs[p] || "text",
     triage: (f, status) => api.updateFinding(review.id, f.id, status),
+    sourceOf: (p) => review.files.find((f) => f.path === p)?.content,
     onChange: () => showFile(active),
     onLocate: (file, line) => {
       const i = review.files.findIndex((f) => f.path === file);
@@ -117,6 +120,29 @@ export async function renderReview(page, { params }) {
   }));
 
   on(page, "click", "[data-dl]", (e, b) => downloadReport(review, b.dataset.dl, b));
+  $("[data-fix-studio]", page)?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    btn.classList.add("is-loading");
+    try {
+      const { prefs } = await import("../store.js");
+      let fixed = 0;
+      const files = [];
+      for (const f of review.files) {
+        const hasFix = review.findings.some((x) => x.file_path === f.path && x.patch && x.status === "open");
+        if (!hasFix) { files.push({ path: f.path, content: f.content }); continue; }
+        const res = await api.fix(f.content, f.path);
+        fixed += res.applied.length;
+        files.push({ path: f.path, content: res.code });
+      }
+      prefs.studioDraft = { files, title: review.title };
+      prefs.studioCompare = { prev: { overall: review.scores.overall, grade: review.scores.grade }, fixed };
+      prefs.lastProject = review.project_id;
+      navigate(`/studio?project=${review.project_id}&run=1`);
+    } catch (err) {
+      btn.classList.remove("is-loading");
+      toastError(err, "Couldn't apply fixes");
+    }
+  });
   $("[data-rerun]", page).addEventListener("click", async () => {
     const { prefs } = await import("../store.js");
     prefs.studioDraft = { files: review.files.map((f) => ({ path: f.path, content: f.content })) };

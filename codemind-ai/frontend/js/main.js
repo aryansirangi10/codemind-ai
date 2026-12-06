@@ -3,7 +3,7 @@ import { api, setUnauthorizedHandler } from "./api.js";
 import { navigate, route, startRouter } from "./router.js";
 import { session } from "./store.js";
 import { $ } from "./ui/dom.js";
-import { initTooltips, modalOpen, toast } from "./ui/overlay.js";
+import { initTooltips, modal, modalOpen, toast } from "./ui/overlay.js";
 import { renderAssistant } from "./views/assistant.js";
 import { renderAuth } from "./views/auth.js";
 import { renderDashboard } from "./views/dashboard.js";
@@ -67,6 +67,18 @@ document.addEventListener("keydown", (e) => {
     if (!session.loggedIn || !$(".app")) return;
     e.preventDefault();
     if (!modalOpen()) openPalette();
+  }
+});
+
+const SHORTCUTS = [["⌘ K", "Search pages, actions and recent reviews"], ["⌘ ↵", "Run the review (Studio)"],
+  ["⌘ Z", "Undo an applied fix (Studio editor)"], ["Tab / ⇧ Tab", "Indent / outdent in the editor"],
+  ["Esc", "Close dialogs; then Tab leaves the editor"], ["← →", "Step through points on the trend chart"], ["?", "Show this sheet"]];
+document.addEventListener("keydown", (e) => {
+  const typing = e.target.closest?.("input, textarea, select, [contenteditable]");
+  if (e.key === "?" && !typing && !modalOpen()) {
+    e.preventDefault();
+    modal({ title: "Keyboard shortcuts", width: 440,
+      body: `<div class="shortcuts">${SHORTCUTS.map(([k, d]) => `<div class="kv"><span>${d}</span><span class="kbd-row">${k.split(" ").map((x) => `<kbd>${x}</kbd>`).join("")}</span></div>`).join("")}</div>` });
   }
 });
 

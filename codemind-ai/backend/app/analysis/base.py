@@ -45,6 +45,8 @@ class Finding:
     owasp: Optional[str] = None
     confidence: str = "high"
     source: str = "static"
+    # Machine-applicable fix: list of line edits {"start", "end", "text"} (see analysis/fixes.py).
+    patch: Optional[List[Dict]] = None
 
     def to_dict(self) -> Dict:
         return asdict(self)

@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# CodeMind command-line scanner. Usage: ./codemind scan <paths> [--fix] [--format text|json|sarif] [--fail-on high]
+# The engine is standard-library only: it uses backend/.venv when present, otherwise any python3 (3.9+).
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PY="$ROOT/backend/.venv/bin/python"
+[ -x "$PY" ] || PY="$(command -v python3)"
+[ -n "$PY" ] || { echo "codemind: python3 is required" >&2; exit 2; }
+PYTHONPATH="$ROOT/backend${PYTHONPATH:+:$PYTHONPATH}" exec "$PY" -m app.cli "$@"

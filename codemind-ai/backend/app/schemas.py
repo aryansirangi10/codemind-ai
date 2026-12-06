@@ -138,6 +138,42 @@ class FindingOut(ORM):
     confidence: str = "high"
     source: str = "static"
     status: str = "open"
+    patch: Optional[List[Dict]] = None
+
+
+class PatchEdit(BaseModel):
+    start: int = Field(ge=1)
+    end: int = Field(ge=0)
+    text: Optional[str] = Field(default=None, max_length=20_000)
+
+
+class FixItem(BaseModel):
+    id: str = Field(max_length=64)
+    edits: List[PatchEdit] = Field(min_length=1, max_length=20)
+
+
+class FixRequest(BaseModel):
+    code: str = Field(max_length=300_000)
+    file_name: Optional[str] = None
+    language: Optional[str] = None
+    fixes: Optional[List[FixItem]] = Field(default=None, max_length=200)  # omit to fix everything safely
+    rules: Optional[List[str]] = None
+
+
+class FixOut(BaseModel):
+    code: str
+    applied: List[str]
+    skipped: List[str]
+    changed: bool
+    score_before: Optional[int] = None
+    score_after: Optional[int] = None
+    grade_before: Optional[str] = None
+    grade_after: Optional[str] = None
+
+
+class GitHubImport(BaseModel):
+    url: str = Field(min_length=10, max_length=500)
+    path: Optional[str] = Field(default=None, max_length=300)
 
 
 class FindingUpdate(BaseModel):

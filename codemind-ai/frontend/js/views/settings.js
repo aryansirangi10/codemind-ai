@@ -1,6 +1,6 @@
 import { API_BASE, api } from "../api.js";
 import { cache, prefs, session } from "../store.js";
-import { $, esc, fmtDate, on } from "../ui/dom.js";
+import { $, copyText, esc, fmtDate, on } from "../ui/dom.js";
 import { icon } from "../ui/icons.js";
 import { toast, toastError } from "../ui/overlay.js";
 import { pageHeader, signOut } from "./shell.js";
@@ -46,6 +46,16 @@ export async function renderSettings(page) {
           <div class="card-body" data-engine><div class="skeleton" style="height:120px"></div></div>
         </section>
         <section class="card">
+          <div class="card-head"><div><h2>Command line &amp; CI</h2><div class="sub">The same engine, from your terminal. Standard-library Python only.</div></div></div>
+          <div class="card-body">
+            ${[["Scan a project", "./codemind scan src/"], ["Apply every safe fix", "./codemind scan src/ --fix"],
+               ["Fail CI on high+ issues", "./codemind scan . --fail-on high"], ["SARIF for code scanning", "./codemind scan . --format sarif -o codemind.sarif"]]
+              .map(([label, cmd]) => `<div class="field"><span class="label">${label}</span>
+                <div class="cmd-row"><code>${cmd}</code><button class="btn btn-ghost btn-xs" data-copy-cmd="${cmd}" aria-label="Copy command">${icon("copy")}</button></div></div>`).join("")}
+            <span class="hint">Suppress a line with <code># codemind: ignore[SEC005]</code> (or <code>//</code> in JS).</span>
+          </div>
+        </section>
+        <section class="card">
           <div class="card-head"><h2>Session</h2></div>
           <div class="card-body">
             <div class="kv"><span>Signed in as</span><span>${esc(user.email || "")}</span></div>
@@ -59,6 +69,9 @@ export async function renderSettings(page) {
   on(wrap, "click", "[data-theme]", (e, b) => { prefs.theme = b.dataset.theme; wrap.querySelectorAll("[data-theme]").forEach((x) => x.classList.toggle("active", x === b)); });
   on(wrap, "click", "[data-motion]", (e, b) => { prefs.motion = b.dataset.motion; wrap.querySelectorAll("[data-motion]").forEach((x) => x.classList.toggle("active", x === b)); });
   $("[data-signout]", wrap).addEventListener("click", signOut);
+  on(wrap, "click", "[data-copy-cmd]", async (e, b) => {
+    if (await copyText(b.dataset.copyCmd)) { b.innerHTML = icon("check"); setTimeout(() => { b.innerHTML = icon("copy"); }, 1500); }
+  });
 
   $("[data-profile]", wrap).addEventListener("submit", async (e) => {
     e.preventDefault();

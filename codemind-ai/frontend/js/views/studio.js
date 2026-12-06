@@ -5,8 +5,9 @@ import { cache, prefs } from "../store.js";
 import { $, debounce, el, esc, langFromPath, langLabel, on, plural, sleep } from "../ui/dom.js";
 import { createEditor } from "../ui/editor.js";
 import { icon } from "../ui/icons.js";
-import { menu, toast, toastError } from "../ui/overlay.js";
-import { findingList, scoreHeader } from "../ui/results.js";
+import { confetti } from "../ui/motion.js";
+import { menu, modal, toast, toastError } from "../ui/overlay.js";
+import { deltaBanner, findingList, scoreHeader } from "../ui/results.js";
 import { downloadReport } from "./review.js";
 
 const MAX_FILE_BYTES = 300_000;
@@ -22,6 +23,8 @@ export async function renderStudio(page, { query }) {
     findings: [],
     review: null,
     running: false,
+    reviewed: {},   // path -> content at the time of the last review (patch line numbers refer to this)
+    title: draft?.title || null,
   };
 
   page.innerHTML = `
@@ -30,6 +33,7 @@ export async function renderStudio(page, { query }) {
         <select class="select select-sm" data-project aria-label="Project"><option>Loading projects…</option></select>
         <button class="btn btn-sm" data-samples>${icon("sparkles")}Samples${icon("chevronDown")}</button>
         <label class="btn btn-sm" data-tip="Add files (or drag and drop onto the editor)">${icon("upload")}Upload<input type="file" multiple hidden data-upload></label>
+        <button class="btn btn-sm" data-import data-tip="Load source files from a public GitHub repository">${icon("git")}GitHub</button>
         <span class="grow"></span>
         <label class="switch" data-ai-wrap><input type="checkbox" data-ai><span class="track"></span><span>AI reviewer</span></label>
         <button class="btn btn-primary btn-sm" data-run data-tip="Run review (⌘/Ctrl + Enter)">${icon("play")}Run review</button>
@@ -56,7 +60,7 @@ export async function renderStudio(page, { query }) {
   $("[data-editor]", page).appendChild(editor.el);
   const results = $("[data-results]", page);
   const tabsEl = $("[data-tabs]", page);
-  const saveDraft = debounce(() => { prefs.studioDraft = { files: state.files }; }, 400);
+  const saveDraft = debounce(() => { prefs.studioDraft = { files: state.files, title: state.title }; }, 400);
 
   // ----------------------------------------------------------- projects / AI
   const projectSel = $("[data-project]", page);
@@ -172,7 +176,7 @@ export async function renderStudio(page, { query }) {
   // ------------------------------------------------------- samples / upload
   $("[data-samples]", page).addEventListener("click", (e) => menu(e.currentTarget, SAMPLES.map((s) => ({
     label: s.label, icon: s.tone === "good" ? "shieldCheck" : "alert",
-    action: () => { state.files = [{ path: s.path, content: s.code }]; state.findings = []; switchTab(0); showEmpty(); saveDraft(); },
+    action: () => { state.files = [{ path: s.path, content: s.code }]; state.findings = []; state.title = null; switchTab(0); showEmpty(); saveDraft(); },
   }))));
 
   async function addFiles(fileList) {
@@ -206,7 +210,7 @@ export async function renderStudio(page, { query }) {
   const onKey = (e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); run(); } };
   document.addEventListener("keydown", onKey);
 
-  async function run() {
+  async function run(options = {}) {
     if (state.running) return;
     const files = state.files.filter((f) => f.content.trim());
     if (!files.length) { toast("Nothing to review", { body: "Paste some code or pick a sample first.", type: "error" }); editor.focus(); return; }
@@ -222,15 +226,17 @@ export async function renderStudio(page, { query }) {
         files: files.map((f) => ({ path: f.path, content: f.content })),
         project_id: Number(projectSel.value) || null,
         use_ai: useAI,
+        title: state.title || undefined,
       });
       await progress.finish(Math.max(0, 1100 - (performance.now() - started)));
       // The server may normalize paths (e.g. add an extension); keep tabs in sync.
       review.files.forEach((rf, i) => { if (files[i] && files[i].path !== rf.path) files[i].path = rf.path; });
       state.review = review;
       state.findings = review.findings;
+      state.reviewed = Object.fromEntries(review.files.map((f) => [f.path, f.content]));
       renderTabs();
       applyMarkers();
-      showResults(review);
+      showResults(review, options.afterFix);
       cache.projects = null;
     } catch (err) {
       progress.fail();
@@ -287,9 +293,15 @@ export async function renderStudio(page, { query }) {
       </div>`;
   }
 
-  function showResults(review) {
+  function showResults(review, afterFix) {
     results.innerHTML = "";
     const wrap = el(`<div class="col gap-16 page-enter"></div>`);
+    if (afterFix) {
+      const banner = deltaBanner(afterFix.prev, review.scores, afterFix.fixed);
+      wrap.appendChild(banner);
+      const rank = "FDCBA";
+      if (rank.indexOf(review.scores.grade) > rank.indexOf(afterFix.prev.grade)) setTimeout(() => confetti(banner.querySelector(".grade-lg")), 350);
+    }
     wrap.appendChild(scoreHeader(review));
     wrap.appendChild(el(`
       <div class="card summary-card">
@@ -305,6 +317,7 @@ export async function renderStudio(page, { query }) {
       <a class="btn btn-sm" href="#/reviews/${review.id}">${icon("external")}Open full review</a>
       <button class="btn btn-sm" data-dl="md">${icon("download")}Markdown</button>
       <button class="btn btn-sm" data-dl="html">${icon("fileText")}HTML report</button>
+      <button class="btn btn-sm" data-dl="sarif" data-tip="SARIF for GitHub code scanning and CI tools">${icon("shield")}SARIF</button>
       <a class="btn btn-ghost btn-sm" href="#/assistant?review=${review.id}&q=${encodeURIComponent("What should I fix first?")}">${icon("chat")}Ask assistant</a>
     </div>`));
     const langs = Object.fromEntries(review.files.map((f) => [f.path, f.language]));
@@ -312,11 +325,106 @@ export async function renderStudio(page, { query }) {
       languageOf: (p) => langs[p] || "text",
       onLocate: (file, line) => locate(file, line),
       triage: (f, status) => api.updateFinding(review.id, f.id, status),
+      sourceOf: (p) => state.reviewed[p],
+      onApply: (f) => applyFixes([f]),
+      onApplyAll: (list) => applyFixes(list),
     }));
     on(wrap, "click", "[data-dl]", (e, b) => downloadReport(review, b.dataset.dl, b));
     results.appendChild(wrap);
     results.scrollTop = 0;
   }
+
+  // ------------------------------------------------------------- auto-fix
+  let undoToast = null;
+  async function applyFixes(list) {
+    if (!state.review || !list.length || state.running) return;
+    const stale = list.some((f) => {
+      const file = state.files.find((x) => x.path === f.file_path);
+      return !file || file.content !== state.reviewed[f.file_path];
+    });
+    if (stale) {
+      toast("The code changed since this review", { body: "Run the review again so fixes line up with your edits.", type: "error" });
+      return;
+    }
+    const before = state.files.map((f) => ({ ...f }));
+    const groups = new Map();
+    list.forEach((f) => groups.set(f.file_path, [...(groups.get(f.file_path) || []), f]));
+    let applied = 0;
+    const appliedIds = [];
+    try {
+      for (const [path, fs] of groups) {
+        const file = state.files.find((x) => x.path === path);
+        const res = await api.fix(file.content, path, fs.map((f) => ({ id: String(f.id), edits: f.patch })));
+        if (res.changed) { file.content = res.code; applied += res.applied.length; appliedIds.push(...res.applied); }
+      }
+    } catch (err) { toastError(err, "Couldn't apply fixes"); return; }
+    if (!applied) { toast("Nothing could be applied", { body: "These fixes overlap. Apply them one at a time.", type: "error" }); return; }
+    const active = state.files[state.active];
+    if (active.content !== before[state.active].content) editor.replaceAll(active.content);
+    saveDraft();
+    const reviewId = state.review.id;
+    appliedIds.forEach((id) => api.updateFinding(reviewId, Number(id), "resolved").catch(() => {}));
+    const prev = { overall: state.review.scores.overall, grade: state.review.scores.grade };
+    // Only the most recent apply can be undone, and only while the code is exactly as the fix left it.
+    undoToast?.close();
+    const fixedSnapshot = state.files.map((f) => f.content).join("\u0000");
+    undoToast = toast(`Applied ${plural(applied, "fix", "fixes")}`, {
+      body: "Re-reviewing the updated code…", type: "success", duration: 8000,
+      action: { label: "Undo", onClick: () => {
+        if (state.files.map((f) => f.content).join("\u0000") !== fixedSnapshot) {
+          toast("Can't undo from here", { body: "The code changed after the fix. Use Cmd/Ctrl+Z in the editor instead.", type: "error" });
+          return;
+        }
+        state.files = before; switchTab(Math.min(state.active, before.length - 1)); saveDraft(); run();
+      } },
+    });
+    await run({ afterFix: { prev, fixed: applied } });
+  }
+
+  // ---------------------------------------------------------- GitHub import
+  $("[data-import]", page).addEventListener("click", () => {
+    const examples = ["https://github.com/pallets/itsdangerous/tree/main/src", "https://github.com/expressjs/morgan", "https://github.com/psf/requests/tree/main/src/requests"];
+    modal({
+      title: "Import from GitHub", description: "Load up to 25 source files from a public repository. Nothing is saved until you run the review.",
+      body: `<div class="field"><label for="gh-url">Repository URL</label>
+          <div class="input-icon">${icon("git")}<input id="gh-url" class="input" placeholder="https://github.com/owner/repo" autofocus></div>
+          <span class="hint">Paste a repo, or a folder link like <code>…/tree/main/src</code> to focus the review.</span></div>
+        <div class="row-wrap">${examples.map((u) => `<button type="button" class="chip" data-example="${esc(u)}">${esc(u.replace("https://github.com/", ""))}</button>`).join("")}</div>
+        <div class="form-error" role="alert">${icon("alert")}<span></span></div>`,
+      footer: `<button class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary" data-go>${icon("download")}Import files</button>`,
+      onMount(d, close) {
+        const input = $("#gh-url", d), err = $(".form-error", d), go = $("[data-go]", d);
+        on(d, "click", "[data-example]", (e, b) => { input.value = b.dataset.example; input.focus(); });
+        const submit = async () => {
+          err.classList.remove("show");
+          if (!input.value.trim()) { input.focus(); return; }
+          go.classList.add("is-loading");
+          go.innerHTML = `<span class="spinner"></span>Fetching…`;
+          try {
+            const res = await api.importGithub(input.value.trim());
+            state.files = res.files.map((f) => ({ path: f.path, content: f.content }));
+            state.findings = [];
+            state.title = `${res.repo}${res.path ? `/${res.path}` : ""} @ ${res.ref}`;
+            switchTab(0);
+            showEmpty();
+            saveDraft();
+            close(true);
+            toast(`Imported ${plural(res.files.length, "file")} from ${res.repo}`, {
+              body: res.truncated ? `Showing the ${res.files.length} most relevant of ${res.candidates} source files.` : "Press Run review when ready.",
+              type: "success", action: { label: "Run review", onClick: () => run() },
+            });
+          } catch (ex) {
+            $("span", err).textContent = ex.message;
+            err.classList.add("show");
+            go.classList.remove("is-loading");
+            go.innerHTML = `${icon("download")}Import files`;
+          }
+        };
+        go.addEventListener("click", submit);
+        input.addEventListener("keydown", (e) => { if (e.key === "Enter") submit(); });
+      },
+    });
+  });
 
   function locate(file, line) {
     const i = state.files.findIndex((f) => f.path === file);
@@ -332,7 +440,11 @@ export async function renderStudio(page, { query }) {
   updateFooter();
   showEmpty();
   api.rules().then((r) => { cache.rules = r; }).catch(() => {});
-  if (query.run) run();
+  if (query.run) {
+    const compare = prefs.studioCompare;
+    prefs.studioCompare = null;
+    run(compare ? { afterFix: compare } : {});
+  }
 
   return () => document.removeEventListener("keydown", onKey);
 }

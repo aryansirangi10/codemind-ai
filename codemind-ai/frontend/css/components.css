@@ -383,3 +383,39 @@ a.list-row:hover, button.list-row:hover { background: var(--surface-2); }
 
 .divider { height: 1px; background: var(--line); margin: 4px 0; }
 .kbd-row { display: inline-flex; gap: 3px; }
+
+/* ================================ Auto-fix ================================ */
+.diff { border: 1px solid var(--line); border-radius: 10px; overflow: auto; background: var(--code-bg); font: 12.5px/1.65 var(--font-mono); padding: 6px 0; }
+.dl { display: grid; grid-template-columns: 38px 18px 1fr; white-space: pre; padding-right: 12px; min-width: max-content; }
+.dl .dn { color: var(--ink-4); text-align: right; padding-right: 8px; font-size: 11px; user-select: none; }
+.dl .ds { color: var(--ink-4); user-select: none; text-align: center; }
+.dl-del { background: color-mix(in srgb, var(--sev-critical) 13%, transparent); }
+.dl-del .ds { color: var(--sev-critical); }
+.dl-add { background: color-mix(in srgb, var(--good) 13%, transparent); }
+.dl-add .ds { color: var(--good); }
+.dl-gap { display: block; color: var(--ink-4); padding-left: 56px; }
+.fix-all-bar {
+  display: flex; align-items: center; gap: 12px; padding: 12px 14px; margin-bottom: 4px; border-radius: 12px;
+  background: linear-gradient(120deg, color-mix(in srgb, var(--good) 12%, transparent), color-mix(in srgb, var(--accent) 10%, transparent));
+  border: 1px solid color-mix(in srgb, var(--good) 28%, transparent); animation: rise-sm 420ms var(--ease-out) both;
+}
+.fix-all-bar b { display: block; font-size: 13.5px; }
+.fix-all-icon { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; flex: none; color: #fff; background: linear-gradient(135deg, #22c55e, #7c5cff); }
+.fix-all-icon svg { width: 17px; height: 17px; }
+.delta-banner {
+  display: flex; align-items: center; gap: 18px; padding: 16px 18px; border-radius: 14px; flex-wrap: wrap;
+  background: var(--surface); border: 1px solid var(--line-2); box-shadow: var(--shadow-2); animation: modal-in 520ms var(--ease-spring) both;
+}
+.delta-banner.up { background: linear-gradient(120deg, color-mix(in srgb, var(--good) 14%, var(--surface)), var(--surface) 70%); border-color: color-mix(in srgb, var(--good) 35%, transparent); }
+.db-scores { display: flex; align-items: center; gap: 10px; }
+.db-scores > svg { width: 18px; height: 18px; color: var(--ink-3); }
+.db-num { font: 700 22px/1 var(--font-display); font-variant-numeric: tabular-nums; }
+.db-new { font-size: 30px; }
+.db-title { font-weight: 650; font-size: 15px; }
+.toast-action { flex: none; align-self: center; }
+.confetti-layer { position: fixed; inset: 0; pointer-events: none; z-index: 600; overflow: hidden; }
+.confetti-layer i { position: absolute; border-radius: 2px; transform: translate(-50%, -50%); animation: confetti 1.4s cubic-bezier(.2,.7,.4,1) forwards; }
+@keyframes confetti {
+  0% { transform: translate(-50%, -50%) rotate(0); opacity: 1; }
+  100% { transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy) + 260px)) rotate(var(--rot)); opacity: 0; }
+}

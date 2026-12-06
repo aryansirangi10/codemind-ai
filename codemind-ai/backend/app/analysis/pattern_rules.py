@@ -3,6 +3,7 @@ import re
 from typing import List, Optional, Pattern, Tuple
 
 from app.analysis.base import FileMetrics, Finding, SourceFile
+from app.analysis.fixes import line_starts, span_edit
 from app.analysis.languages import C_STYLE, is_comment_line
 from app.analysis.rules import make_finding
 
@@ -149,6 +150,64 @@ def _js_parameterize(line: str) -> Optional[str]:
     return f'{receiver}("{sql}", [{", ".join(params)}]);'
 
 
+SQL_RECEIVERS = {"query", "execute", "exec", "raw", "prepare", "run", "all", "get", "one", "many", "any", "none", "sql", "unsafe"}
+JS_SECRET_DECL = re.compile(r"^(\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)(?:\s*:\s*string)?\s*=\s*)([\"'`])[^\"'`]*\3(\s*;?\s*)$")
+
+
+def _balanced(code: str) -> bool:
+    stripped = _strip_strings(code)
+    return all(stripped.count(a) == stripped.count(b) for a, b in ("()", "[]", "{}"))
+
+
+def _js_parameterize_line(raw: str) -> Optional[str]:
+    """Whole-line version of _js_parameterize that keeps everything before the call (const x = await ...)."""
+    m = re.search(r"([\w$.]+)\(\s*(.+?)\s*\)\s*(;?)\s*$", raw)
+    if not m or m.group(1).split(".")[-1] not in SQL_RECEIVERS:
+        return None
+    call = _js_parameterize(raw[m.start():])
+    if not call:
+        return None
+    new = raw[:m.start()] + call.rstrip(";") + (";" if m.group(3) else "")
+    return new if _balanced(new) else None
+
+
+def _line_patch(rule_id: str, raw: str, lang: str):
+    """Return a single-line edit text for simple, safe JS/TS fixes; False means delete the line."""
+    if lang not in ("javascript", "typescript"):
+        return None
+    code = _code_part(raw, lang)
+    if rule_id == "SEC002":
+        return _js_parameterize_line(raw)
+    if rule_id == "REL009":
+        if len(LOOSE_EQ.findall(code)) != len(LOOSE_EQ.findall(raw)):
+            return None  # an == also appears inside a string; don't touch it
+        new = re.sub(r"(?<![=!<>])==(?!=)", "===", raw)
+        return re.sub(r"!=(?!=)", "!==", new)
+    if rule_id == "MNT009":
+        return re.sub(r"^(\s*)var(\s)", r"\1let\2", raw, count=1)
+    if rule_id == "MNT008":
+        return False if re.fullmatch(r"\s*console\.(log|debug)\(.*\)\s*;?\s*", raw) and _balanced(raw) else None
+    if rule_id == "SEC008" and re.search(r"\.innerHTML\s*\+?=(?!=)", code):
+        return re.sub(r"\.innerHTML(\s*\+?=)(?!=)", r".textContent\1", raw, count=1)
+    if rule_id == "SEC005":
+        m = JS_SECRET_DECL.match(raw)
+        if m:
+            return f"{m.group(1)}process.env.{m.group(2).upper()}{m.group(4)}"
+    return None
+
+
+def _only_statement_in_block(lines: List[str], idx: int) -> bool:
+    prev = next((l for l in reversed(lines[:idx - 1]) if l.strip()), "")
+    nxt = next((l for l in lines[idx:] if l.strip()), "")
+    return prev.rstrip().endswith("{") and nxt.lstrip().startswith("}")
+
+
+def _edit_for(idx: int, raw: str, new) -> Optional[list]:
+    if new is None or new == raw:
+        return None
+    return [{"start": idx, "end": idx, "text": None if new is False else new}]
+
+
 def _strip_strings(line: str) -> str:
     return STRING_RE.sub('""', line)
 
@@ -191,6 +250,7 @@ def _scan_lines(src: SourceFile, metrics: FileMetrics) -> List[Finding]:
                 if m and not PLACEHOLDER.match(m.group(2)) and "env" not in raw.lower():
                     f = make_finding("SEC005", src, idx,
                                      message=f"'{m.group(1)}' holds a literal secret value.",
+                                     patch=_edit_for(idx, raw, _line_patch("SEC005", raw, lang)),
                                      fix_code=f"const {m.group(1).split('.')[-1]} = process.env.{m.group(1).split('.')[-1].upper()};"
                                      if lang in ("javascript", "typescript") else None)
                     f.snippet = (f.snippet or "").replace(m.group(2), m.group(2)[:3] + "****")
@@ -203,14 +263,19 @@ def _scan_lines(src: SourceFile, metrics: FileMetrics) -> List[Finding]:
             if pattern.search(target):
                 if rule_id == "SEC002" and lang in ("javascript", "typescript"):
                     fix = _js_parameterize(raw) or fix
-                findings.append(make_finding(rule_id, src, idx, message=message, fix_code=fix, severity=severity))
+                new = _line_patch(rule_id, raw, lang)
+                if new is False and _only_statement_in_block(src.lines, idx):
+                    new = None  # deleting it would leave an empty block
+                findings.append(make_finding(rule_id, src, idx, message=message, fix_code=fix, severity=severity,
+                                             patch=_edit_for(idx, raw, new)))
 
         if lang in ("javascript", "typescript"):
             code = _code_part(raw, lang)
             if LOOSE_EQ.search(code) and "== null" not in code and "!= null" not in code:
                 fixed = re.sub(r"(?<![=!<>])==(?!=)", "===", raw.strip())
                 fixed = re.sub(r"!=(?!=)", "!==", fixed)
-                findings.append(make_finding("REL009", src, idx, fix_code=fixed))
+                findings.append(make_finding("REL009", src, idx, fix_code=fixed,
+                                             patch=_edit_for(idx, raw, _line_patch("REL009", raw, lang))))
     return findings
 
 
@@ -293,10 +358,16 @@ def _scan_structure(src: SourceFile, metrics: FileMetrics) -> List[Finding]:
 
     # Empty catch blocks / Go ignored errors (multi-line aware)
     text = src.content
+    starts = line_starts(text)
     for m in re.finditer(r"catch\s*(\([^)]*\))?\s*\{\s*(//[^\n]*\s*)*\}", text):
         line = text.count("\n", 0, m.start()) + 1
+        patch = None
+        if lang in ("javascript", "typescript"):
+            var = (m.group(1) or "").strip("() ") or "err"
+            if re.fullmatch(r"[A-Za-z_$][\w$]*", var):
+                patch = [span_edit(text, starts, m.start(), m.end(), f"catch ({var}) {{ console.error({var}); }}")]
         findings.append(make_finding("REL010", src, line, end_line=text.count("\n", 0, m.end()) + 1,
-                                     fix_code="catch (err) {\n  logger.error(\"operation failed\", err);\n  throw err;\n}"))
+                                     fix_code="catch (err) {\n  logger.error(\"operation failed\", err);\n  throw err;\n}", patch=patch))
     if lang == "go":
         for m in re.finditer(r"if\s+err\s*!=\s*nil\s*\{\s*\}", text):
             line = text.count("\n", 0, m.start()) + 1

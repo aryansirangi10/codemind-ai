@@ -1,9 +1,11 @@
 """AST-based analysis for Python source files."""
 import ast
 import re
+import sys
 from typing import Dict, List, Optional, Set, Tuple
 
 from app.analysis.base import FileMetrics, Finding, SourceFile
+from app.analysis.fixes import line_starts, span_edit
 from app.analysis.rules import make_finding
 
 SQL_RE = re.compile(
@@ -22,6 +24,10 @@ PLACEHOLDER_RE = re.compile(r"^(<.*>|\$\{.*\}|\{\{.*\}\}|x+|\*+|\.+|your[_-].*|c
 RANDOM_TARGET_RE = re.compile(r"(token|secret|password|passwd|otp|nonce|salt|session|api[_-]?key|reset[_-]?code)", re.IGNORECASE)
 AUTH_HINT_RE = re.compile(r"(admin|auth|permission|is_staff|is_superuser|role|logged_in|authorized|owner)", re.IGNORECASE)
 
+# match/case (3.10), except* (3.11), PEP 695 generics and type aliases (3.12)
+NEWER_SYNTAX_RE = re.compile(
+    r"^\s*match\s+[^=\n]+:\s*$|^\s*except\s*\*|^\s*(def|class)\s+\w+\[[^\]]+\]\s*[(:]|^\s*type\s+\w+(\[[^\]]*\])?\s*=",
+    re.MULTILINE)
 DB_CALLS = {"execute", "executemany", "executescript", "exec_driver_sql", "raw", "read_sql", "read_sql_query", "mogrify"}
 LOOP_IO_ATTRS = DB_CALLS | {"query", "fetch", "fetchone", "fetchall", "get_object", "filter_by", "scalar", "scalars"}
 HTTP_METHODS = {"get", "post", "put", "patch", "delete", "head", "options", "request"}
@@ -105,6 +111,13 @@ def _parameterize(node: ast.AST, placeholder: str) -> Optional[Tuple[str, List[s
     return (sql, params) if params else None
 
 
+def _sql_literal(sql: str) -> str:
+    """Render SQL as a Python string literal, preferring double quotes like most codebases."""
+    if '"' not in sql and "\\" not in sql and "\n" not in sql:
+        return f'"{sql}"'
+    return repr(sql)
+
+
 def _mask(value: str) -> str:
     return value[:3] + "*" * max(4, min(12, len(value) - 3))
 
@@ -124,6 +137,56 @@ class _PythonVisitor(ast.NodeVisitor):
         imports |= {(n.module or "").split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
         self.imports = imports
         self.placeholder = "?" if "sqlite3" in imports else "%s"
+        self.content = source.content
+        self.starts = line_starts(source.content)
+
+    # ------------------------------------------------------------ patch helpers
+    def off(self, lineno: int, col: int) -> int:
+        """AST columns are UTF-8 byte offsets; convert to a character offset into the file."""
+        line = self.src.lines[lineno - 1] if 0 < lineno <= len(self.src.lines) else ""
+        return self.starts[lineno - 1] + len(line.encode("utf-8")[:col].decode("utf-8", errors="ignore"))
+
+    def span(self, node: ast.AST) -> Tuple[int, int]:
+        return self.off(node.lineno, node.col_offset), self.off(node.end_lineno, node.end_col_offset)
+
+    def seg(self, node: ast.AST) -> str:
+        a, b = self.span(node)
+        return self.content[a:b]
+
+    def replace(self, node: ast.AST, text: str, reindent: bool = False) -> dict:
+        a, b = self.span(node)
+        return span_edit(self.content, self.starts, a, b, text, reindent)
+
+    def rewrite(self, node: ast.AST, parts) -> str:
+        """Source of `node` with inner nodes swapped out: parts = [(inner_node, new_text), ...]."""
+        a, b = self.span(node)
+        text = self.content[a:b]
+        for inner, new in sorted(parts, key=lambda p: self.span(p[0])[0], reverse=True):
+            x, y = self.span(inner)
+            text = text[:x - a] + new + text[y - a:]
+        return text
+
+    def ensure_import(self, module: str):
+        body = self.tree.body
+        if any(isinstance(n, ast.Import) and any(a.name == module and a.asname is None for a in n.names) for n in body):
+            return None
+        line = 1
+        if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant) and isinstance(body[0].value.value, str):
+            line = body[0].end_lineno + 1
+        futures = [n for n in body if isinstance(n, ast.ImportFrom) and n.module == "__future__"]
+        first_import = next((n for n in body if isinstance(n, (ast.Import, ast.ImportFrom)) and n not in futures), None)
+        if futures:
+            line = futures[-1].end_lineno + 1
+        elif first_import is not None:
+            line = first_import.lineno
+        if line == 1 and self.src.lines and self.src.lines[0].startswith("#!"):
+            line = 2
+        return {"start": line, "end": line - 1, "text": f"import {module}"}
+
+    @staticmethod
+    def patch(*edits):
+        edits = [e for e in edits if e]
+        return edits or None
 
     # ---------------------------------------------------------------- helpers
     def add(self, rule_id: str, node: ast.AST, **kwargs) -> Finding:
@@ -201,12 +264,15 @@ class _PythonVisitor(ast.NodeVisitor):
         if RANDOM_TARGET_RE.search(name):
             for sub in ast.walk(value):
                 if isinstance(sub, ast.Call) and _dotted(sub.func).startswith("random."):
+                    direct = isinstance(value, ast.Call) and _dotted(value.func).startswith("random.")
                     self.add("SEC010", node, message=f"'{name}' is generated with the predictable `random` module.",
-                             fix_code=f"import secrets\n{name} = secrets.token_urlsafe(32)")
+                             fix_code=f"import secrets\n{name} = secrets.token_urlsafe(32)",
+                             patch=self.patch(self.replace(value, "secrets.token_urlsafe(32)"), self.ensure_import("secrets")) if direct else None)
                     break
         if name == "DEBUG" and isinstance(value, ast.Constant) and value.value is True and not self.func_stack:
             self.add("SEC009", node, confidence="medium",
-                     fix_code='DEBUG = os.getenv("DEBUG", "false").lower() == "true"')
+                     fix_code='DEBUG = os.getenv("DEBUG", "false").lower() == "true"',
+                     patch=self.patch(self.replace(value, 'os.getenv("DEBUG", "false").lower() == "true"'), self.ensure_import("os")))
         if isinstance(value, ast.Call) and _dotted(value.func) == "open" and id(value) not in self.with_calls:
             self.add("REL008", node, fix_code=f"with {ast.unparse(value)} as {name}:\n    ...")
 
@@ -221,7 +287,8 @@ class _PythonVisitor(ast.NodeVisitor):
         env = name.upper()
         finding = self.add("SEC005", node,
                            message=f"'{name}' is assigned a literal secret ({_mask(literal)}). It is exposed to anyone who can read this code.",
-                           fix_code=f'import os\n\n{name} = os.environ["{env}"]')
+                           fix_code=f'import os\n\n{name} = os.environ["{env}"]',
+                           patch=self.patch(self.replace(value, f'os.environ["{env}"]'), self.ensure_import("os")))
         if finding.snippet:
             finding.snippet = finding.snippet.replace(literal, _mask(literal))
 
@@ -236,7 +303,9 @@ class _PythonVisitor(ast.NodeVisitor):
             fix = None
             if name == "eval" and arg is not None:
                 fix = f"import ast\n\nvalue = ast.literal_eval({ast.unparse(arg)})  # only evaluates literals"
-            self.add("SEC001", node, message=f"{name}() executes a runtime string as Python code.", fix_code=fix)
+            safe = name == "eval" and len(node.args) == 1 and not node.keywords and isinstance(node.func, ast.Name)
+            self.add("SEC001", node, message=f"{name}() executes a runtime string as Python code.", fix_code=fix,
+                     patch=self.patch(self.replace(node.func, "ast.literal_eval"), self.ensure_import("ast")) if safe else None)
 
         if attr in DB_CALLS and node.args:
             self._check_sql_call(node)
@@ -247,8 +316,17 @@ class _PythonVisitor(ast.NodeVisitor):
             shell = kwargs.get("shell")
             if isinstance(shell, ast.Constant) and shell.value is True:
                 cmd = ast.unparse(node.args[0]) if node.args else "cmd"
+                patch = None
+                if node.args:
+                    arg0 = node.args[0]
+                    parts = [(shell, "False")]
+                    if not isinstance(arg0, (ast.List, ast.Tuple)):
+                        parts.append((arg0, f"shlex.split({self.seg(arg0)})"))
+                    patch = self.patch(self.replace(node, self.rewrite(node, parts)),
+                                       None if isinstance(arg0, (ast.List, ast.Tuple)) else self.ensure_import("shlex"))
                 self.add("SEC003", node, message="The command runs through the system shell (shell=True).",
-                         fix_code=f"import shlex, subprocess\n\nsubprocess.run(shlex.split({cmd}), check=True)  # no shell")
+                         fix_code=f"import shlex, subprocess\n\nsubprocess.run(shlex.split({cmd}), check=True)  # no shell",
+                         patch=patch)
         if name in ("os.system", "os.popen") and node.args and not _str_const(node.args[0]):
             self.add("SEC003", node, message=f"{name}() runs a dynamically built command through the shell.",
                      fix_code="import subprocess\n\nsubprocess.run([\"program\", arg1, arg2], check=True)")
@@ -258,18 +336,21 @@ class _PythonVisitor(ast.NodeVisitor):
         if name == "yaml.load":
             loader = kwargs.get("Loader")
             if loader is None or "Safe" not in _dotted(loader):
+                patch = self.patch(self.replace(node.func, "yaml.safe_load")) if loader is None else self.patch(self.replace(loader, "yaml.SafeLoader"))
                 self.add("SEC004", node, message="yaml.load() without SafeLoader can construct arbitrary Python objects.",
-                         fix_code=f"yaml.safe_load({ast.unparse(node.args[0]) if node.args else 'stream'})")
+                         fix_code=f"yaml.safe_load({ast.unparse(node.args[0]) if node.args else 'stream'})", patch=patch)
 
         if name in ("hashlib.md5", "hashlib.sha1", "md5", "sha1") or (
                 name == "hashlib.new" and node.args and (_str_const(node.args[0]) or "").lower() in ("md5", "sha1")):
             used_for_security = kwargs.get("usedforsecurity")
             if not (isinstance(used_for_security, ast.Constant) and used_for_security.value is False):
-                self.add("SEC006", node, fix_code="hashlib.sha256(data).hexdigest()")
+                patch = self.patch(self.replace(node.func, "hashlib.sha256")) if name in ("hashlib.md5", "hashlib.sha1") else None
+                self.add("SEC006", node, fix_code="hashlib.sha256(data).hexdigest()", patch=patch)
 
         verify = kwargs.get("verify")
         if isinstance(verify, ast.Constant) and verify.value is False:
-            self.add("SEC007", node, message="verify=False disables TLS certificate validation for this request.")
+            self.add("SEC007", node, message="verify=False disables TLS certificate validation for this request.",
+                     patch=self.patch(self.replace(verify, "True")))
         if name in ("ssl._create_unverified_context",):
             self.add("SEC007", node)
 
@@ -278,7 +359,8 @@ class _PythonVisitor(ast.NodeVisitor):
 
         if attr == "run" and "debug" in kwargs and isinstance(kwargs["debug"], ast.Constant) and kwargs["debug"].value is True:
             self.add("SEC009", node, message="The web server is started with debug=True.",
-                     fix_code='app.run(debug=os.getenv("FLASK_DEBUG") == "1")')
+                     fix_code='app.run(debug=os.getenv("FLASK_DEBUG") == "1")',
+                     patch=self.patch(self.replace(kwargs["debug"], 'os.getenv("FLASK_DEBUG") == "1"'), self.ensure_import("os")))
 
         for kw in node.keywords:
             if kw.arg and SECRET_NAME_RE.search(kw.arg) and not NON_SECRET_SUFFIX_RE.search(kw.arg):
@@ -287,7 +369,13 @@ class _PythonVisitor(ast.NodeVisitor):
         is_http = name.split(".")[0] in ("requests", "httpx") and attr in HTTP_METHODS
         if is_http and name.startswith("requests.") and "timeout" not in kwargs:
             call = ast.unparse(node)
-            self.add("REL007", node, fix_code=call[:-1] + (", " if node.args or node.keywords else "") + "timeout=10)")
+            seg = self.seg(node)
+            patch = None
+            if seg.endswith(")"):
+                head = seg[:-1].rstrip()
+                addition = "timeout=10" if head.endswith("(") else (" timeout=10" if head.endswith(",") else ", timeout=10")
+                patch = self.patch(self.replace(node, head + addition + ")"))
+            self.add("REL007", node, fix_code=call[:-1] + (", " if node.args or node.keywords else "") + "timeout=10)", patch=patch)
 
         if self.loop_stack and (attr in LOOP_IO_ATTRS or is_http):
             loop = self.loop_stack[0]
@@ -304,17 +392,22 @@ class _PythonVisitor(ast.NodeVisitor):
         if not (_is_dynamic_sql(arg) or tainted or _is_dynamic_string(arg)):
             return
         receiver = ast.unparse(node.func)
-        fix = None
+        fix = patch = None
         converted = _parameterize(self.sql_vars[arg.id] if tainted else arg, self.placeholder)
         if converted:
             sql, params = converted
             tuple_src = ", ".join(params) + ("," if len(params) == 1 else "")
-            fix = f'{receiver}(\n    "{sql}",\n    ({tuple_src}),\n)'
+            fix = f'{receiver}(\n    {_sql_literal(sql)},\n    ({tuple_src}),\n)'
+            if len(node.args) == 1 and not node.keywords:
+                one_line = f"{self.seg(node.func)}({_sql_literal(sql)}, ({tuple_src}))"
+                indent = len(self.src.lines[node.lineno - 1]) - len(self.src.lines[node.lineno - 1].lstrip())
+                text = one_line if indent + len(one_line) <= 100 else f"{self.seg(node.func)}(\n    {_sql_literal(sql)},\n    ({tuple_src}),\n)"
+                patch = self.patch(self.replace(node, text, reindent=True))
         else:
             fix = f'{receiver}(\n    "SELECT ... WHERE column = {self.placeholder}",\n    (value,),\n)'
         how = "a variable holding a dynamically built SQL string" if tainted else "a string built from runtime values"
         self.add("SEC002", node, message=f"{receiver}() executes {how}. An attacker can inject SQL through the interpolated values.",
-                 fix_code=fix, confidence="high" if (tainted or _is_dynamic_sql(arg)) else "medium")
+                 fix_code=fix, confidence="high" if (tainted or _is_dynamic_sql(arg)) else "medium", patch=patch)
 
     # -------------------------------------------------------- other checks
     def visit_ExceptHandler(self, node):
@@ -324,29 +417,56 @@ class _PythonVisitor(ast.NodeVisitor):
         exc = ast.unparse(node.type) if node.type is not None else "Exception"
         if swallowed:
             what = "A bare `except:`" if node.type is None else f"`except {exc}`"
-            self.add("REL003", node, end_line=body[-1].end_lineno,
+            patch = None
+            if len(body) == 1 and isinstance(body[0], ast.Pass) and body[0].lineno != node.lineno:
+                patch = self.patch(self._bare_except_edit(node) if node.type is None else None,
+                                   self.replace(body[0], 'logging.getLogger(__name__).exception("Ignored error")'),
+                                   self.ensure_import("logging"))
+            # Bare except swallows everything (even KeyboardInterrupt); `except Exception` hides real bugs;
+            # a specific type (`except ValueError: pass`) is often a deliberate try-parse idiom.
+            broad = node.type is None or _dotted(node.type) in ("Exception", "BaseException")
+            severity = "high" if node.type is None else ("medium" if broad else "low")
+            self.add("REL003", node, end_line=body[-1].end_lineno, severity=severity,
                      message=f"{what} handler discards the error, so failures disappear silently.",
-                     fix_code=f"except {exc if node.type is not None else '(ValueError, OSError)'} as exc:\n    logger.exception(\"operation failed\")\n    raise")
+                     fix_code=f"except {exc if node.type is not None else '(ValueError, OSError)'} as exc:\n    logger.exception(\"operation failed\")\n    raise",
+                     patch=patch)
         elif node.type is None:
             self.add("REL002", node, end_line=node.lineno,
-                     fix_code="except (ValueError, OSError) as exc:  # list the errors you expect")
+                     fix_code="except (ValueError, OSError) as exc:  # list the errors you expect",
+                     patch=self.patch(self._bare_except_edit(node)))
         self.generic_visit(node)
+
+    def _bare_except_edit(self, handler: ast.ExceptHandler):
+        start = self.off(handler.lineno, handler.col_offset)
+        m = re.match(r"except\s*:", self.content[start:])
+        if not m:
+            return None
+        return span_edit(self.content, self.starts, start, start + m.end(), "except Exception:")
 
     def visit_Compare(self, node):
         for op, comp in zip(node.ops, node.comparators):
             if isinstance(op, (ast.Eq, ast.NotEq)) and isinstance(comp, ast.Constant) and comp.value is None:
                 left = ast.unparse(node.left)
-                self.add("REL005", node, fix_code=f"{left} {'is' if isinstance(op, ast.Eq) else 'is not'} None")
+                new_op = "is" if isinstance(op, ast.Eq) else "is not"
+                patch = self.patch(self.replace(node, f"{self.seg(node.left)} {new_op} None")) if len(node.ops) == 1 else None
+                self.add("REL005", node, fix_code=f"{left} {new_op} None", patch=patch)
             if (isinstance(op, (ast.Is, ast.IsNot)) and isinstance(comp, ast.Constant)
                     and comp.value is not None and not isinstance(comp.value, bool) and comp.value is not Ellipsis):
                 left = ast.unparse(node.left)
-                self.add("REL006", node, fix_code=f"{left} {'==' if isinstance(op, ast.Is) else '!='} {ast.unparse(comp)}")
+                new_op = "==" if isinstance(op, ast.Is) else "!="
+                patch = self.patch(self.replace(node, f"{self.seg(node.left)} {new_op} {self.seg(comp)}")) if len(node.ops) == 1 else None
+                self.add("REL006", node, fix_code=f"{left} {new_op} {ast.unparse(comp)}", patch=patch)
         self.generic_visit(node)
 
     def visit_Assert(self, node):
         if self.func_stack and AUTH_HINT_RE.search(ast.unparse(node.test)):
             self.add("SEC014", node, confidence="medium",
-                     fix_code=f"if not ({ast.unparse(node.test)}):\n    raise PermissionError(\"not authorized\")")
+                     fix_code=f"if not ({ast.unparse(node.test)}):\n    raise PermissionError(\"not authorized\")",
+                     patch=self.patch(self.replace(node, f"if not {self._negatable(node.test)}:\n    raise PermissionError(\"not authorized\")", reindent=True)))
+
+    def _negatable(self, test: ast.AST) -> str:
+        simple = isinstance(test, (ast.Name, ast.Attribute, ast.Call, ast.Subscript, ast.Constant))
+        return self.seg(test) if simple else f"({self.seg(test)})"
         self.generic_visit(node)
 
     def visit_ImportFrom(self, node):
@@ -359,14 +479,29 @@ class _PythonVisitor(ast.NodeVisitor):
         self.add("MNT006", node, message=f"`global {', '.join(node.names)}` mutates module state from inside a function.")
 
     def _check_mutable_defaults(self, node):
-        defaults = list(node.args.defaults) + [d for d in node.args.kw_defaults if d is not None]
-        for default in defaults:
+        positional = node.args.posonlyargs + node.args.args
+        pairs = list(zip(positional[len(positional) - len(node.args.defaults):], node.args.defaults))
+        pairs += [(a, d) for a, d in zip(node.args.kwonlyargs, node.args.kw_defaults) if d is not None]
+        body = node.body
+        has_doc = bool(ast.get_docstring(node)) and isinstance(body[0], ast.Expr)
+        anchor = body[1] if has_doc and len(body) > 1 else (None if has_doc else body[0])
+        for arg, default in pairs:
             mutable = isinstance(default, (ast.List, ast.Dict, ast.Set)) or (
                 isinstance(default, ast.Call) and _dotted(default.func) in ("list", "dict", "set"))
-            if mutable:
-                arg_name = next((a.arg for a, d in zip(node.args.args[-len(node.args.defaults):], node.args.defaults) if d is default), "items")
-                self.add("REL004", default, message=f"Parameter '{arg_name}' of {node.name}() defaults to a shared mutable {ast.unparse(default)}.",
-                         fix_code=f"def {node.name}(..., {arg_name}=None):\n    if {arg_name} is None:\n        {arg_name} = {ast.unparse(default)}")
+            if not mutable:
+                continue
+            name, default_src = arg.arg, self.seg(default)
+            patch = None
+            if body[0].lineno != node.lineno:  # skip one-line defs
+                ref = anchor or body[0]
+                ref_line = self.src.lines[ref.lineno - 1]
+                indent = ref_line[: len(ref_line) - len(ref_line.lstrip())]
+                insert_at = anchor.lineno if anchor is not None else body[0].end_lineno + 1
+                guard = f"{indent}if {name} is None:\n{indent}    {name} = {default_src}"
+                patch = self.patch(self.replace(default, "None"), {"start": insert_at, "end": insert_at - 1, "text": guard})
+            self.add("REL004", default, message=f"Parameter '{name}' of {node.name}() defaults to a shared mutable {ast.unparse(default)}.",
+                     fix_code=f"def {node.name}(..., {name}=None):\n    if {name} is None:\n        {name} = {ast.unparse(default)}",
+                     patch=patch)
 
 
 # ---------------------------------------------------------------- functions
@@ -476,6 +611,13 @@ def analyze_python(src: SourceFile, metrics: FileMetrics) -> List[Finding]:
         tree = ast.parse(src.content, filename=src.path)
     except SyntaxError as exc:
         line = exc.lineno or 1
+        if NEWER_SYNTAX_RE.search(src.content):
+            # Probably valid code for a newer Python than the one running CodeMind: don't call it broken.
+            return [make_finding("REL001", src, line, end_line=line, severity="info", confidence="low",
+                                 message=f"This file uses syntax newer than Python {sys.version_info.major}.{sys.version_info.minor} "
+                                         f"(the server's version), so only pattern rules were applied. Run CodeMind on a newer "
+                                         f"Python for full AST analysis.",
+                                 suggestion="Run the CodeMind server or CLI with the same Python version as this project.")]
         return [make_finding("REL001", src, line, end_line=line,
                              message=f"Python cannot parse this file: {exc.msg} (line {line}).")]
     visitor = _PythonVisitor(src, tree)

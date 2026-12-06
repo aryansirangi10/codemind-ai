@@ -10,7 +10,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api import assistant, auth, insights, projects, reviews, system
+from app.api import assistant, auth, imports, insights, projects, reviews, system
 from app.config import APP_VERSION, settings
 from app.db import SessionLocal, init_db
 
@@ -74,6 +74,7 @@ api.include_router(projects.router, prefix="/projects", tags=["projects"])
 api.include_router(reviews.router, prefix="/reviews", tags=["reviews"])
 api.include_router(insights.router, prefix="/insights", tags=["insights"])
 api.include_router(assistant.router, prefix="/assistant", tags=["assistant"])
+api.include_router(imports.router, prefix="/import", tags=["import"])
 app.include_router(api)
 
 frontend = Path(settings.FRONTEND_DIR)
