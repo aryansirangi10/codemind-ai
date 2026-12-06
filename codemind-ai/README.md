@@ -26,6 +26,8 @@ cd codemind-ai
 
 That's it. On first run the script creates `backend/.venv` and installs dependencies. It then serves the **API and the UI on one port** at http://localhost:8123.
 
+> **Keep that terminal open.** The app only runs while `./run.sh` is running. If the browser shows *"localhost refused to connect"*, the server isn't running: start `./run.sh` again. The old `localhost:3000` frontend address no longer exists; everything is on **8123**.
+
 Sign in with the demo account (`dev@codemind.ai` / `password123`), which is seeded with sample reviews, or create your own.
 
 | Command | What it does |

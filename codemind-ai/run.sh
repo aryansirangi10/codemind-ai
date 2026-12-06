@@ -41,7 +41,8 @@ if lsof -ti:"$PORT" >/dev/null 2>&1; then
 fi
 
 URL="http://localhost:$PORT"
-ok "Starting CodeMind AI on $URL  (Ctrl+C to stop)"
+ok "Starting CodeMind AI on $URL"
 printf "   Demo account: dev@codemind.ai / password123\n"
+printf "   Keep this terminal open while you use the app. Ctrl+C stops the server.\n"
 ( sleep 2; command -v open >/dev/null && open "$URL" || true ) &
 exec "$VENV/bin/python" -m uvicorn app.main:app --host 127.0.0.1 --port "$PORT"
